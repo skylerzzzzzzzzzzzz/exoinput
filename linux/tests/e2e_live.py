@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """E2E do clique ao vivo: o daemon publica os botões do mouse num socket Unix (core/src/live.rs). Uso: python3 e2e_live.py <xmbc-bin>"""
 import os, select, signal, socket, stat, subprocess, sys, tempfile, time
-from evdev import UInput, InputDevice, ecodes as e, list_devices
+from evdev import UInput, InputDevice, AbsInfo, ecodes as e, list_devices
 
 SOCK = tempfile.mktemp(suffix=".sock")
 CFG = '[default]\nname = "Principal"\n[[default.layers]]\nX1 = { Click = "Right" }\nX2 = "Disabled"\nWheelUp = { Keys = { keys = "a" } }\n'
 open(f := tempfile.mktemp(suffix=".toml"), "w").write(CFG)
+# tablet absoluto como o do QEMU (ABS + REL + BTN_LEFT): o daemon NAO pode capturar (congelaria o cursor)
+tablet = UInput({e.EV_KEY: [e.BTN_LEFT], e.EV_REL: [e.REL_WHEEL], e.EV_ABS: [(e.ABS_X, AbsInfo(0, 0, 32767, 0, 0, 0)), (e.ABS_Y, AbsInfo(0, 0, 32767, 0, 0, 0))]}, name="fake test tablet")
 fake = UInput({e.EV_KEY: [e.BTN_LEFT, e.BTN_SIDE, e.BTN_EXTRA], e.EV_REL: [e.REL_X, e.REL_Y, e.REL_WHEEL]}, name="fake test mouse")
 time.sleep(0.5)
 
+LOGF = tempfile.mktemp(suffix=".log")
 def daemon():
-    p = subprocess.Popen([sys.argv[1], f], stderr=subprocess.DEVNULL, env=dict(os.environ, XMBC_SOCK=SOCK)); time.sleep(3.5); return p
+    p = subprocess.Popen([sys.argv[1], f], stderr=open(LOGF, "w"), env=dict(os.environ, XMBC_SOCK=SOCK)); time.sleep(3.5); return p
 def connect():
     s = socket.socket(socket.AF_UNIX); s.connect(SOCK); s.setblocking(False); return s
 def lines(s, t=0.5):
@@ -27,6 +30,8 @@ r = []
 def check(nome, cond, ev=""): r.append(cond); print("PASS" if cond else "FAIL", nome, "" if cond else ev)
 
 d = daemon()
+log = open(LOGF).read()
+check("captura o mouse comum mas deixa o tablet absoluto em paz", "capturando fake test mouse" in log and "fake test tablet" not in log, log)
 check("socket só do dono (0600)", stat.S_IMODE(os.stat(SOCK).st_mode) == 0o600, oct(os.stat(SOCK).st_mode))
 c = connect()
 check("ao conectar já recebe o perfil atual", "P Principal" in lines(c, 1.0))

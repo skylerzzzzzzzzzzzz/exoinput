@@ -1,7 +1,7 @@
 //! Daemon: captura mouses via evdev (EVIOCGRAB), reemite via uinput. Funciona em X11 e Wayland.
 mod hub;
 mod watcher;
-use evdev::{uinput::VirtualDevice, AttributeSet, Device, EventType, InputEvent, KeyCode, RelativeAxisCode};
+use evdev::{uinput::VirtualDevice, AbsoluteAxisCode, AttributeSet, Device, EventType, InputEvent, KeyCode, RelativeAxisCode};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -190,7 +190,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let live: Arc<Mutex<HashSet<PathBuf>>> = Default::default();
     loop {
         for (p, d) in evdev::enumerate() {
-            let is_mouse = d.supported_keys().is_some_and(|k| k.contains(KeyCode::BTN_LEFT)) && d.supported_relative_axes().is_some();
+            // ponteiro absoluto (tablet do QEMU, tela touch) fica de fora: o daemon só repassa botões e movimento relativo, então capturá-lo congelaria o cursor
+            let absolute = d.supported_absolute_axes().is_some_and(|a| a.contains(AbsoluteAxisCode::ABS_X) && a.contains(AbsoluteAxisCode::ABS_Y));
+            let is_mouse = d.supported_keys().is_some_and(|k| k.contains(KeyCode::BTN_LEFT)) && d.supported_relative_axes().is_some() && !absolute;
             if !is_mouse || d.name().is_some_and(|n| n.contains("xmbc")) { continue; }
             if !live.lock().unwrap().insert(p.clone()) { continue; }
             eprintln!("capturando {} ({:?})", d.name().unwrap_or("?"), p);

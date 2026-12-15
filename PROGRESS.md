@@ -139,3 +139,5 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 - [~] Os componentes não têm sombra/elevação nem foco por teclado desenhado (o egui desenha o anel de foco padrão); o FAB só tem tom de cor
 - [~] Na VM o QEMU não atualiza a faixa direita da tela (x > ~1070), então vi a GUI numa janela de 880 px; **não vi em tela cheia 1286 px**. Não é bug do app (o kitty mostrou a tela inteira antes), mas não testei em máquina real
 - [x] TUI como subtema: segue o tema escolhido (Material 3, Matugen, GTK, Qt) com a fonte do terminal. Conferido rodando a TUI em cada tema (cores de fundo diferentes: M3 roxo, Matugen laranja do wallpaper, GTK Adwaita, Qt Breeze)
+- [x] Bug: o daemon capturava o **tablet absoluto** (QEMU, touch) e congelava o cursor (nada clicável). Agora ignora ponteiros com ABS_X+ABS_Y; `e2e_live.py` 15/15 inclui um tablet falso. Visto: clique por tablet virtual ligou/desligou os toggles dos perfis com o daemon rodando
+- [x] GUI M3: margem na barra do topo (os pills encostavam na borda) e a fileira Copiar/Excluir/▲▼ da sidebar não fica mais cortada

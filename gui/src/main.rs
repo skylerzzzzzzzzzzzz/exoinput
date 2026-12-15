@@ -265,7 +265,7 @@ impl App {
         ui.add_space(4.0);
         let rows: Vec<(String, String, bool)> = std::iter::once(&self.cfg.default).chain(&self.cfg.profiles).enumerate()
             .map(|(i, p)| (p.name.clone(), edit::matcher_summary(&p.matcher, i == 0, l), p.disabled)).collect();
-        egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(ui.available_height() - 76.0).show(ui, |ui| {
+        egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(ui.available_height() - if m3.is_some() { 136.0 } else { 76.0 }).show(ui, |ui| {
             for (i, (name, sub, off)) in rows.iter().enumerate() {
                 ui.horizontal(|ui| {
                     if i == 0 { ui.add_space(ui.spacing().interact_size.x * 0.0 + 22.0); } // alinha com as caixas dos outros
@@ -362,7 +362,7 @@ impl eframe::App for App {
         ctx.request_repaint_after(Duration::from_millis(if self.pulses.active(Instant::now()) { 16 } else { 500 }));
         let l = self.ui.lang;
         let (m3, sys) = (self.m3(), self.ui.theme.is_system());
-        egui::Panel::top("top").show(ui, |ui| ui.horizontal(|ui| {
+        egui::Panel::top("top").frame(egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(12, 10))).show(ui, |ui| ui.horizontal(|ui| {
             let (save_t, load_t, set_t) = (l.t("Salvar", "Save"), l.t("Carregar", "Load"), l.t("Configurações", "Settings"));
             let (save, load, set) = match &m3 {
                 Some(r) => (m3::pill(ui, r, Some(m3::ic::SAVE), save_t, true).clicked(), m3::pill(ui, r, Some(m3::ic::LOAD), load_t, false).clicked(),

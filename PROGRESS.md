@@ -7,7 +7,9 @@
 - [x] Camadas 1–5, próxima/anterior camada
 - [x] Ações: desativar, "mesmo que o Default", sem mudança (não interceptar)
 - [x] Cliques (esq/dir/meio/X1/X2), duplo clique, Button Held, roda e tilt
-- [x] Simulated Keys com os 9 modos de tempo (4/5 valem como 1/2)
+- [x] Simulated Keys com os 9 modos de tempo: comportamento conferido contra o XMBC 2.20.5 em caixa-preta (`docs/xmbc-observed-behaviour.md`); Sticky Hold corrigido (desliga ao soltar)
+- [ ] Tecla "tap" com ~3 ms entre descer e subir (o XMBC faz; o meu manda no mesmo lote, jogos podem perder)
+- [ ] Perfil pela janela **sob o cursor** (é o que o XMBC faz); hoje é pela janela em foco
 - [x] Button Chording (sub-mapa)
 - [x] Sticky (click-drag, teclas presas, repeat)
 - [x] Slow down cursor (pressionado / sticky) e Cycle speed

@@ -179,13 +179,13 @@ impl Engine {
                     KeyTiming::During => vec![Out::KeyDown(k)],
                     KeyTiming::Repeat => vec![Out::RepeatStart(k)],
                     KeyTiming::StickyRepeat => vec![if self.toggle(b) { Out::RepeatStart(k) } else { Out::RepeatStop }],
-                    KeyTiming::StickyHold => vec![if self.toggle(b) { Out::KeyDown(k) } else { Out::KeyUp(k) }],
+                    KeyTiming::StickyHold => if self.toggle(b) { vec![Out::KeyDown(k)] } else { vec![] }, // desliga ao SOLTAR (medido no XMBC)
                 }
             }
         }
     }
 
-    fn release(&mut self, a: &Action, _b: Button) -> Vec<Out> {
+    fn release(&mut self, a: &Action, b: Button) -> Vec<Out> {
         use Action::*;
         match a {
             None => vec![Out::Pass],
@@ -195,6 +195,7 @@ impl Engine {
                 KeyTiming::Released | KeyTiming::ReleasedThread | KeyTiming::Both => vec![Out::Tap(keys.clone())],
                 KeyTiming::During => vec![Out::KeyUp(keys.clone())],
                 KeyTiming::Repeat => vec![Out::RepeatStop],
+                KeyTiming::StickyHold if !self.sticky.contains(&b) => vec![Out::KeyUp(keys.clone())], // acabou de desligar
                 _ => vec![],
             },
             _ => vec![],
@@ -273,8 +274,10 @@ Middle = "PrevLayer"
     #[test]
     fn sticky_modes() {
         let mut e = one(keys("a", KeyTiming::StickyHold));
-        assert_eq!(e.handle(X1, true), vec![Out::KeyDown("a".into())]); e.handle(X1, false);
-        assert_eq!(e.handle(X1, true), vec![Out::KeyUp("a".into())]);
+        assert_eq!(e.handle(X1, true), vec![Out::KeyDown("a".into())]);
+        assert_eq!(e.handle(X1, false), vec![]);                          // soltar o 1º aperto não mexe
+        assert_eq!(e.handle(X1, true), vec![]);                           // 2º aperto: ainda segurada
+        assert_eq!(e.handle(X1, false), vec![Out::KeyUp("a".into())]);    // sobe ao soltar (comportamento medido no XMBC)
         let mut e = one(Action::StickyHold(Left)); // click-drag
         assert_eq!(e.handle(X1, true), vec![Out::Btn(Left, true)]); e.handle(X1, false);
         assert_eq!(e.handle(X1, true), vec![Out::Btn(Left, false)]);

@@ -10,17 +10,14 @@ use xmbc_core::theme::{Rgb, Roles};
 pub mod ic {
     pub const SETTINGS: char = '\u{e8b8}';
     pub const ADD: char = '\u{e145}';
-    pub const COPY: char = '\u{e14d}';
-    pub const DELETE: char = '\u{e872}';
-    pub const UP: char = '\u{e5d8}';
-    pub const DOWN: char = '\u{e5db}';
     pub const SAVE: char = '\u{e161}';
     pub const LOAD: char = '\u{e2c8}';
     pub const DARK: char = '\u{e51c}';
     pub const LIGHT: char = '\u{e518}';
     pub const CHECK: char = '\u{e5ca}';
+    pub const MORE: char = '\u{e5d4}';
     #[cfg(test)]
-    pub const ALL: [(&str, char); 11] = [("settings", SETTINGS), ("add", ADD), ("content_copy", COPY), ("delete", DELETE), ("arrow_upward", UP), ("arrow_downward", DOWN),
+    pub const ALL: [(&str, char); 8] = [("more_vert", MORE), ("settings", SETTINGS), ("add", ADD),
         ("save", SAVE), ("folder_open", LOAD), ("dark_mode", DARK), ("light_mode", LIGHT), ("check", CHECK)];
 }
 

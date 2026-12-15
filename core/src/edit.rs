@@ -107,6 +107,35 @@ pub fn matcher_summary(m: &Matcher, is_default: bool, l: Lang) -> String {
     }
 }
 
+/// Edita o nome/"pular no Próxima/Anterior" de uma camada e apaga entradas padrão do fim (o TOML não enche de lixo).
+pub fn set_layer_meta(p: &mut Profile, layer: usize, f: impl FnOnce(&mut LayerMeta)) {
+    if p.layer_meta.len() <= layer { p.layer_meta.resize(layer + 1, LayerMeta::default()); }
+    f(&mut p.layer_meta[layer]);
+    while p.layer_meta.last().is_some_and(|m| *m == LayerMeta::default()) { p.layer_meta.pop(); }
+}
+
+/// Nome mostrado na aba da camada: o dado pelo usuário ou "Camada N".
+pub fn layer_title(p: &Profile, layer: usize, l: Lang) -> String {
+    match p.layer_meta.get(layer).map(|m| m.name.trim()).filter(|n| !n.is_empty()) {
+        Some(n) => n.into(),
+        None => format!("{} {}", l.t("Camada", "Layer"), layer + 1),
+    }
+}
+
+/// Um perfil como TOML, para "Exportar/Salvar perfil".
+pub fn export_profile(cfg: &mut Config, sel: usize) -> Result<String, String> {
+    toml::to_string_pretty(profile_mut(cfg, sel)).map_err(|e| e.to_string())
+}
+
+/// Lê um perfil exportado e o acrescenta à lista (ligado, com nome se faltar). Retorna o novo `sel`.
+pub fn import_profile(cfg: &mut Config, s: &str) -> Result<usize, String> {
+    let mut p: Profile = toml::from_str(s).map_err(|e| e.to_string())?;
+    p.disabled = false;
+    if p.name.trim().is_empty() { p.name = "importado".into(); }
+    cfg.profiles.push(p);
+    Ok(cfg.profiles.len())
+}
+
 /// Duplica o perfil (o default também: vira um perfil novo sem matcher). Retorna o sel da cópia.
 pub fn copy_profile(cfg: &mut Config, sel: usize) -> usize {
     let mut p = profile_mut(cfg, sel).clone();
@@ -141,6 +170,38 @@ pub fn set_matcher(p: &mut Profile, f: MatcherField, s: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn layer_meta_edit_trim_and_titles() {
+        let mut p = Profile::default();
+        set_layer_meta(&mut p, 2, |m| m.name = "jogo".into());
+        assert_eq!((p.layer_meta.len(), layer_title(&p, 2, Lang::Pt), layer_title(&p, 0, Lang::Pt), layer_title(&p, 4, Lang::En)), (3, "jogo".into(), "Camada 1".into(), "Layer 5".into()));
+        set_layer_meta(&mut p, 2, |m| m.name.clear());
+        assert!(p.layer_meta.is_empty());                                          // voltou ao padrão: some do TOML
+        set_layer_meta(&mut p, 1, |m| m.skip_cycle = true);
+        assert_eq!(layer_title(&p, 1, Lang::Pt), "Camada 2");                       // pular não muda o título
+    }
+
+    #[test]
+    fn export_import_roundtrip_keeps_everything() {
+        let mut c = Config::default();
+        let s = add_profile(&mut c);
+        c.profiles[s - 1].name = "Jogo".into();
+        c.profiles[s - 1].matcher.process = Some("steam".into());
+        c.profiles[s - 1].scroll.invert = true;
+        c.profiles[s - 1].opts.run_command = Some("echo oi".into());
+        set_mapping(&mut c, s, 0, Button::X1, Action::Keys { keys: "ctrl+c".into(), timing: KeyTiming::Pressed });
+        set_mapping(&mut c, s, 1, Button::Left, Action::Click(Button::Right));
+        let text = export_profile(&mut c, s).unwrap();
+        let mut d = Config::default();
+        let n = import_profile(&mut d, &text).unwrap();
+        assert_eq!((n, d.profiles[0].name.as_str(), d.profiles[0].matcher.process.as_deref(), d.profiles[0].scroll.invert), (1, "Jogo", Some("steam"), true));
+        assert_eq!(d.profiles[0].opts.run_command.as_deref(), Some("echo oi"));
+        assert_eq!((get_mapping(&mut d, 1, 0, Button::X1), get_mapping(&mut d, 1, 1, Button::Left)), (Action::Keys { keys: "ctrl+c".into(), timing: KeyTiming::Pressed }, Action::Click(Button::Right)));
+        assert!(import_profile(&mut d, "isso nao é toml [[").is_err() && d.profiles.len() == 1); // lixo não entra
+        assert_eq!(import_profile(&mut d, "name = \"\"").unwrap(), 2);               // nome vazio ganha um nome
+        assert_eq!(d.profiles[1].name, "importado");
+    }
+
     #[test]
     fn matcher_summary_text() {
         let m = |p: Option<&str>, c: Option<&str>| Matcher { process: p.map(Into::into), class: c.map(Into::into), title: None };

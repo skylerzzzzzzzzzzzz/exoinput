@@ -81,7 +81,7 @@ Perfis:
 - [ ] Vários processos num perfil (`a||b`), regex em título/classe, "só se não tiver janela pai"
 - [ ] Região da janela (quadrantes ou retângulo) e troca de perfil ao mover o mouse (perfil pela janela sob o cursor, não pela em foco)
 - [ ] Ativar/desativar perfil (checkbox), copiar perfil, importar/exportar (`.xmbcs`)
-- [ ] Opções por perfil: inverter rolagem vertical/horizontal, linhas por rolagem, rolar por página, rolagem da janela sob o cursor, método de rolagem avançado, velocidade do mouse, trocar botão primário/secundário, ativar janela ao passar o mouse, prender o cursor na janela, travar eixos, ignorar repetição do tilt, trocar cursor com o perfil ativo
+- [~] Opções por perfil: feitas as que um daemon evdev consegue (ver "Telas do XMBC" no fim); faltam as de janela/cursor (rolar por página, rolagem da janela sob o cursor, método de rolagem avançado, ativar janela ao passar o mouse, prender o cursor, travar eixos, trocar cursor com o perfil ativo, aprimorar precisão do ponteiro, não trocar de perfil ao mover)
 
 Globais:
 - [ ] Hotkeys globais (camadas, ligar/desligar) e teclas modificadoras (ativam camada enquanto seguradas, travam eixo)
@@ -141,3 +141,16 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 - [x] TUI como subtema: segue o tema escolhido (Material 3, Matugen, GTK, Qt) com a fonte do terminal. Conferido rodando a TUI em cada tema (cores de fundo diferentes: M3 roxo, Matugen laranja do wallpaper, GTK Adwaita, Qt Breeze)
 - [x] Bug: o daemon capturava o **tablet absoluto** (QEMU, touch) e congelava o cursor (nada clicável). Agora ignora ponteiros com ABS_X+ABS_Y; `e2e_live.py` 15/15 inclui um tablet falso. Visto: clique por tablet virtual ligou/desligou os toggles dos perfis com o daemon rodando
 - [x] GUI M3: margem na barra do topo (os pills encostavam na borda) e a fileira Copiar/Excluir/▲▼ da sidebar não fica mais cortada
+
+## Telas do XMBC que faltavam: Scrolling, Options, ⋮ e informações do perfil (pedido do usuário, a partir de 3 prints do XMBC 2.20.5)
+- [x] **Aba Scrolling** (GUI): inverter roda vertical e horizontal, linhas por giro (3 = sistema). O daemon aplica na roda sem mapeamento, giro inteiro e hi-res juntos, com resto exato (não perde fração). `e2e_scroll.py`
+- [x] **Aba Options** (GUI): velocidade do mouse (1–20, 10 = sistema, linear), ignorar rolagem mapeada repetida por N ms (vertical/horizontal), trocar botão primário/secundário, comando ao ativar o perfil (`sh -c`, roda na primeira ativação e a cada troca). `e2e_scroll.py` 8/8 com o daemon de verdade
+- [x] Trocar botões lembra a troca desde o aperto até soltar: mudar de perfil no meio de um clique não deixa o botão preso
+- [x] **Camadas**: nome da camada (aparece na aba) e "pular nos comandos Próxima/Anterior" (o motor pula de verdade; testes no core)
+- [x] **Menu ⋮** na sidebar: Copiar, Excluir, Subir, Descer, Salvar perfil em arquivo…, Carregar perfil de arquivo…. Só "Adicionar" fica à vista. Visto na tela (M3 e Default); salvar escreveu o arquivo. Carregar: só teste de unidade (ida e volta, lixo não entra), **não cliquei na janela de carregar**
+- [x] Painel **Informações do perfil** (descrição, título, processo, classe) no rodapé
+- [~] Itens do XMBC que ficaram **desenhados mas desabilitados** (com dica "ainda não disponível no Linux"): rolar por página, forçar páginas/linhas, rolagem avançada por janela, desativar rolagem da janela sob o cursor, aprimorar precisão, ativar janela ao passar o mouse, prender o cursor, teclas de trava de eixo e de camada, não trocar de perfil ao mover, trocar cursor
+- [~] **Não medido no XMBC** (decidi sem medir): cada perfil usa as suas opções, sem herdar do Default; "inverter" e "linhas" só valem na roda sem mapeamento; a velocidade é linear (o Windows usa uma curva)
+- [ ] TUI: ainda **não tem** as abas Scrolling/Options, nem o menu ⋮ (as opções já valem no daemon e dá para editar no TOML: `[default.scroll]`, `[default.opts]`)
+- [ ] Botões About/Apply/Close e "Profile:" da barra de baixo do XMBC (nossa barra de cima já tem Salvar/Carregar a config inteira)
+- [ ] Ícones de camada (copiar/trocar/limpar camada) e "Match Type" / "Parent Class" do painel de informações

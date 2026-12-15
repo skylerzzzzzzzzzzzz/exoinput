@@ -107,9 +107,20 @@ fn to_events(sh: &Arc<Shared>, outs: Vec<Out>, orig: Option<InputEvent>) -> Vec<
     o
 }
 
+/// "Executar comando ao ativar o perfil": vem do config do próprio usuário, roda com as permissões dele. Não espera (mas colhe o processo).
+fn run_hook(cmd: &str) {
+    match std::process::Command::new("sh").args(["-c", cmd]).stdin(std::process::Stdio::null()).spawn() {
+        Ok(mut ch) => { thread::spawn(move || { let _ = ch.wait(); }); }
+        Err(e) => eprintln!("comando do perfil falhou: {e}"),
+    }
+}
+
 fn handle_device(mut dev: Device, sh: Arc<Shared>) {
     if let Err(e) = dev.grab() { eprintln!("grab falhou: {e}"); return; }
     let mut acc = [0f32; 2]; // resto fracionário do movimento quando o cursor está lento
+    let mut wacc = [0i32; 4]; // resto da roda escalada, em terços (eixos 8, 6, 11, 12)
+    let mut last_wheel = [0u64; 2]; // última roda mapeada aceita (vertical, horizontal) para "ignorar repetidas"
+    let mut sw = [false; 2]; // esquerdo/direito trocados desde o aperto (lembrado até soltar: mudar de perfil no meio não prende o botão)
     loop {
         let evs: Vec<InputEvent> = match dev.fetch_events() { Ok(e) => e.collect(), Err(e) => { eprintln!("device saiu: {e}"); return; } };
         let mut o = vec![];
@@ -117,6 +128,11 @@ fn handle_device(mut dev: Device, sh: Arc<Shared>) {
         for ev in evs {
             let (t, c, v) = (ev.event_type(), ev.code(), ev.value());
             if t == EventType::SYNCHRONIZATION { continue; }
+            let (c, ev) = if t == EventType::KEY && (c == KeyCode::BTN_LEFT.0 || c == KeyCode::BTN_RIGHT.0) {
+                let i = (c == KeyCode::BTN_RIGHT.0) as usize;
+                if v == 1 { sw[i] = sh.eng.lock().unwrap().profile().opts.swap_buttons; }
+                if sw[i] { let n = if i == 0 { KeyCode::BTN_RIGHT.0 } else { KeyCode::BTN_LEFT.0 }; (n, InputEvent::new(t.0, n, v)) } else { (c, ev) }
+            } else { (c, ev) };
             if t == EventType::KEY && v != 2 {
                 if let Some(b) = from_code(KeyCode(c)) {
                     let outs = { let mut e = sh.eng.lock().unwrap(); let mut o = e.tick(now_ms()); announce(&sh, &e, b, v == 1); o.extend(e.handle(b, v == 1)); o }; // tick antes: o Held mede o tempo exato
@@ -129,6 +145,14 @@ fn handle_device(mut dev: Device, sh: Arc<Shared>) {
                 let b = match (c == RelativeAxisCode::REL_WHEEL.0, v > 0) { (true, true) => Button::WheelUp, (true, false) => Button::WheelDown,
                     (false, true) => Button::WheelRight, (false, false) => Button::WheelLeft };
                 let mut eng = sh.eng.lock().unwrap();
+                if eng.action_for(b) != Action::None { // roda mapeada: "ignorar rolagem repetida" descarta antes de qualquer efeito (camada, tecla...)
+                    let horiz = c == RelativeAxisCode::REL_HWHEEL.0;
+                    if let Some(ms) = eng.profile().opts.ignore_ms(horiz) {
+                        let (i, now) = (horiz as usize, now_ms());
+                        if now.saturating_sub(last_wheel[i]) < ms as u64 { wheel_mapped = true; continue; }
+                        last_wheel[i] = now;
+                    }
+                }
                 announce(&sh, &eng, b, true); announce(&sh, &eng, b, false); // a UI segura o brilho por um instante
                 let (press, release) = (eng.handle(b, true), eng.handle(b, false)); // roda não tem "soltar"
                 drop(eng);
@@ -149,6 +173,13 @@ fn handle_device(mut dev: Device, sh: Arc<Shared>) {
                     continue;
                 }
             }
+            // roda sem mapeamento: inverte e escala conforme a aba Scrolling (giro inteiro e hi-res andam juntos)
+            if t == EventType::RELATIVE && matches!(c, 6 | 8 | 11 | 12) {
+                let i = [8, 6, 11, 12].iter().position(|x| *x == c).unwrap();
+                let n = sh.eng.lock().unwrap().profile().scroll.pass(c == 6 || c == 12, v, &mut wacc[i]);
+                if n != 0 { o.push(InputEvent::new(t.0, c, n)); }
+                continue;
+            }
             o.push(ev);
         }
         if !o.is_empty() { let _ = sh.out.lock().unwrap().emit(&o); }
@@ -168,11 +199,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let s2 = sh.clone();
     let by = sh.eng.lock().unwrap().cfg.profile_by;
-    thread::spawn(move || loop {
-        let w = if by == ProfileBy::Cursor { watcher::at_cursor() } else { watcher::focused() };
-        // sem janela em foco (ou foco ilegível) = perfil Default; manter o da janela anterior deixava o perfil de um app já fechado valendo
-        { let mut e = s2.eng.lock().unwrap(); e.set_window(w.unwrap_or_default()); s2.hub.set_profile(e.profile_name()); }
-        thread::sleep(Duration::from_millis(150));
+    thread::spawn(move || {
+        let mut last: Option<String> = None;
+        loop {
+            let w = if by == ProfileBy::Cursor { watcher::at_cursor() } else { watcher::focused() };
+            // sem janela em foco (ou foco ilegível) = perfil Default; manter o da janela anterior deixava o perfil de um app já fechado valendo
+            let (name, cmd) = { let mut e = s2.eng.lock().unwrap(); e.set_window(w.unwrap_or_default()); s2.hub.set_profile(e.profile_name()); (e.profile_name().to_string(), e.profile().opts.run_command.clone()) };
+            if last.as_deref() != Some(&name) {
+                last = Some(name);
+                if let Some(c) = cmd.filter(|c| !c.trim().is_empty()) { run_hook(&c); }
+            }
+            thread::sleep(Duration::from_millis(150));
+        }
     });
 
     // Relógio do motor (chord: "soltar após N ms"). shortcut: poll de 20 ms, erro de até 20 ms no tempo.

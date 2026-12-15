@@ -10,8 +10,10 @@ O que está feito, parcial ou pendente item a item fica em [`PROGRESS.md`](PROGR
 - **Material 3 de verdade** (Roboto, ícones, componentes) só no tema M3, e temas **GTK** e **Qt** que seguem o sistema. Feito; detalhes e limites em `PROGRESS.md`.
 - **Transparência** (feita) e **blur** (documentado em `docs/look.md`; o app só pede transparência e o compositor borra; ainda não testado). Detalhes e o que está testado: `PROGRESS.md`.
 
+- **Telas do XMBC**: abas **Scrolling** e **Options**, menu **⋮** na sidebar (copiar, excluir, ordem, salvar/carregar perfil em arquivo), nome da camada e painel de informações do perfil. Feito na GUI; TUI ainda não. Detalhes e o que não foi medido: `PROGRESS.md`.
+
 ## Depois
 - Macros do XMBC (`{CTRL}`, `{WAIT}`, `{HOLD}`…) e atrasos acumulados.
 - Editar Chording e Button Held (linha do tempo dos passos) na GUI e na TUI.
 - Ações que faltam: arrastar para mover/redimensionar janela, travar eixo, Change Movement to Scroll, camadas extras.
-- Opções por perfil: inverter rolagem, velocidade, vários processos, regex, importar/exportar.
+- Opções por perfil que faltam: vários processos, regex; TUI com as abas Scrolling/Options; itens de janela/cursor desabilitados na aba Options (precisam de suporte por compositor).

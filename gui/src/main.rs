@@ -12,6 +12,11 @@ use xmbc_core::theme::{parse_hex, Lang, Roles, ThemeKind, UiConfig};
 use xmbc_core::*;
 
 mod m3;
+mod tabs;
+
+/// Abas depois das 5 camadas (o índice de `App::layer` passa de 4 nelas).
+const SCROLL_TAB: usize = 5;
+const OPTS_TAB: usize = 6;
 
 fn c32((r, g, b): (u8, u8, u8)) -> Color32 { Color32::from_rgb(r, g, b) }
 
@@ -89,6 +94,14 @@ fn tui_preview(ui: &mut egui::Ui, roles: Option<&Roles>, border: &str, l: Lang) 
     }
 }
 
+fn profiles_dir() -> std::path::PathBuf {
+    UiConfig::path().and_then(|p| p.parent().map(|d| d.join("profiles"))).unwrap_or_else(|| "profiles".into())
+}
+
+fn expand_home(p: &str) -> String {
+    match (p.strip_prefix("~/"), std::env::var("HOME")) { (Some(r), Ok(h)) => format!("{h}/{r}"), _ => p.into() }
+}
+
 /// Fonte do sistema pelo fontconfig (`fc-match`); None = fica com a do egui. shortcut: sem fontconfig não há fonte própria.
 fn system_font(family: &str) -> Option<(Vec<u8>, u32)> {
     let q = if family.is_empty() { "sans-serif" } else { family };
@@ -155,6 +168,8 @@ struct App {
     err: bool,
     sel: usize,
     layer: usize,
+    /// "Salvar/Carregar perfil em arquivo": (exportar?, caminho digitado)
+    file: Option<(bool, String)>,
     picker: Option<MatcherField>,
     apps: Vec<WindowInfo>,
     kinds: Vec<Action>,
@@ -171,7 +186,7 @@ impl App {
         let mut kinds = vec![Action::None];
         loop { let k = edit::next_kind(kinds.last().unwrap()); if k == Action::None { break; } kinds.push(k); }
         let wake = ctx.clone();
-        Self { cfg, path, seed_buf: ui.seed.clone(), ui, ap: Appearance::new(), font_key: None, settings: false, err: false, sel: 0, layer: 0, picker: Option::None,
+        Self { cfg, path, seed_buf: ui.seed.clone(), ui, ap: Appearance::new(), font_key: None, settings: false, err: false, sel: 0, layer: 0, file: Option::None, picker: Option::None,
             apps: vec![], kinds, msg: String::new(), live: Client::start(move || wake.request_repaint()), pulses: Pulses::default(), live_profile: String::new() }
     }
 
@@ -301,7 +316,7 @@ impl App {
         ui.add_space(4.0);
         let rows: Vec<(String, String, bool)> = std::iter::once(&self.cfg.default).chain(&self.cfg.profiles).enumerate()
             .map(|(i, p)| (p.name.clone(), edit::matcher_summary(&p.matcher, i == 0, l), p.disabled)).collect();
-        egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(ui.available_height() - if m3.is_some() { 136.0 } else { 76.0 }).show(ui, |ui| {
+        egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(ui.available_height() - if m3.is_some() { 110.0 } else { 70.0 }).show(ui, |ui| {
             for (i, (name, sub, off)) in rows.iter().enumerate() {
                 ui.horizontal(|ui| {
                     if i == 0 { ui.add_space(ui.spacing().interact_size.x * 0.0 + 22.0); } // alinha com as caixas dos outros
@@ -326,32 +341,66 @@ impl App {
         ui.separator();
         let (can_del, can_up, can_down) = (self.sel > 0, self.sel > 1, self.sel > 0 && self.sel < self.cfg.profiles.len());
         let tip = l.t("O primeiro perfil da lista que casa com a janela vence", "The first profile in the list that matches the window wins");
-        let (mut add, mut copy, mut del, mut up_, mut down);
-        match &m3 {
-            Some(r) => {
-                (copy, del, up_, down) = (false, false, false, false);
-                add = m3::fab(ui, r, m3::ic::ADD, l.t("Adicionar", "Add")).clicked();
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    copy = m3::pill(ui, r, Some(m3::ic::COPY), "", false).on_hover_text(l.t("Copiar", "Copy")).clicked();
-                    del = ui.add_enabled_ui(can_del, |ui| m3::pill(ui, r, Some(m3::ic::DELETE), "", false)).inner.on_hover_text(l.t("Excluir", "Delete")).clicked();
-                    up_ = ui.add_enabled_ui(can_up, |ui| m3::pill(ui, r, Some(m3::ic::UP), "", false)).inner.on_hover_text(tip).clicked();
-                    down = ui.add_enabled_ui(can_down, |ui| m3::pill(ui, r, Some(m3::ic::DOWN), "", false)).inner.on_hover_text(tip).clicked();
-                });
-            }
-            None => { (add, copy, del, up_, down) = (false, false, false, false, false); ui.horizontal_wrapped(|ui| {
-                add = ui.button(l.t("Adicionar", "Add")).clicked();
-                copy = ui.button(l.t("Copiar", "Copy")).clicked();
-                del = ui.add_enabled(can_del, egui::Button::new(l.t("Excluir", "Delete"))).clicked();
-                up_ = ui.add_enabled(can_up, egui::Button::new("▲")).on_hover_text(tip).clicked();
-                down = ui.add_enabled(can_down, egui::Button::new("▼")).on_hover_text(tip).clicked();
-            }); }
-        }
+        // só "Adicionar" fica à vista; o resto (copiar, excluir, ordem, arquivo) mora no menu ⋮
+        let (add, more) = ui.horizontal(|ui| match &m3 {
+            Some(r) => (m3::fab(ui, r, m3::ic::ADD, l.t("Adicionar", "Add")).clicked(), m3::pill(ui, r, Some(m3::ic::MORE), "", false).on_hover_text(l.t("Mais ações", "More actions"))),
+            None => (ui.button(l.t("Adicionar", "Add")).clicked(), ui.button("⋮").on_hover_text(l.t("Mais ações", "More actions"))),
+        }).inner;
+        let mut act = 0;
+        egui::Popup::menu(&more).show(|ui| {
+            ui.set_min_width(200.0);
+            if ui.button(l.t("Copiar", "Copy")).clicked() { act = 1; }
+            if ui.add_enabled(can_del, egui::Button::new(l.t("Excluir", "Delete"))).clicked() { act = 2; }
+            if ui.add_enabled(can_up, egui::Button::new(l.t("Subir", "Move up"))).on_hover_text(tip).clicked() { act = 3; }
+            if ui.add_enabled(can_down, egui::Button::new(l.t("Descer", "Move down"))).on_hover_text(tip).clicked() { act = 4; }
+            ui.separator();
+            if ui.button(l.t("Salvar perfil em arquivo…", "Save profile to file…")).clicked() { act = 5; }
+            if ui.button(l.t("Carregar perfil de arquivo…", "Load profile from file…")).clicked() { act = 6; }
+        });
         if add { self.sel = edit::add_profile(&mut self.cfg); }
-        if copy { self.sel = edit::copy_profile(&mut self.cfg, self.sel); }
-        if del { self.sel = edit::delete_profile(&mut self.cfg, self.sel); }
-        if up_ { self.sel = edit::move_profile(&mut self.cfg, self.sel, true); }
-        if down { self.sel = edit::move_profile(&mut self.cfg, self.sel, false); }
+        match act {
+            1 => self.sel = edit::copy_profile(&mut self.cfg, self.sel),
+            2 => self.sel = edit::delete_profile(&mut self.cfg, self.sel),
+            3 => self.sel = edit::move_profile(&mut self.cfg, self.sel, true),
+            4 => self.sel = edit::move_profile(&mut self.cfg, self.sel, false),
+            5 => { let n: String = edit::profile_mut(&mut self.cfg, self.sel).name.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
+                   self.file = Some((true, profiles_dir().join(format!("{n}.toml")).display().to_string())); }
+            6 => self.file = Some((false, profiles_dir().display().to_string() + "/")),
+            _ => {}
+        }
+    }
+
+    /// Janela de caminho para salvar/carregar um perfil (sem diálogo nativo: não puxa GTK/portal só para isso).
+    fn file_window(&mut self, ctx: &egui::Context) {
+        let Some((export, mut path)) = self.file.clone() else { return };
+        let l = self.ui.lang;
+        let (mut open, mut go) = (true, false);
+        egui::Window::new(if export { l.t("Salvar perfil em arquivo", "Save profile to file") } else { l.t("Carregar perfil de arquivo", "Load profile from file") }).open(&mut open).show(ctx, |ui| {
+            ui.label(l.t("Arquivo (.toml):", "File (.toml):"));
+            ui.add(egui::TextEdit::singleline(&mut path).desired_width(440.0));
+            if !export {
+                let mut files: Vec<_> = std::fs::read_dir(profiles_dir()).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "toml")).collect();
+                files.sort();
+                for f in files { if ui.button(f.file_name().unwrap().to_string_lossy()).clicked() { path = f.display().to_string(); } }
+            }
+            go = ui.button(l.t("OK", "OK")).clicked();
+        });
+        self.file = Some((export, path.clone()));
+        if go {
+            let p = expand_home(&path);
+            let r = if export {
+                edit::export_profile(&mut self.cfg, self.sel).and_then(|s| {
+                    if let Some(d) = std::path::Path::new(&p).parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
+                    std::fs::write(&p, s).map_err(|e| e.to_string())
+                }).map(|_| l.t("perfil salvo", "profile saved").to_string())
+            } else {
+                std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|s| edit::import_profile(&mut self.cfg, &s)).map(|n| { self.sel = n; l.t("perfil carregado", "profile loaded").to_string() })
+            };
+            let r = r.map_err(|e| format!("{path}: {e}"));
+            match &r { Ok(m) => self.say(Ok(m)), Err(e) => self.say(Err(e.clone())) }
+            if r.is_ok() { open = false; }
+        }
+        if !open { self.file = Option::None; }
     }
 
     fn buttons_table(&mut self, ui: &mut egui::Ui) {
@@ -436,6 +485,14 @@ impl eframe::App for App {
         let side = self.ap.look.window.sidebar_width;
         egui::Panel::left(("profiles", side as u32)).resizable(true).default_size(side).size_range(180.0..=600.0).show(ui, |ui| self.sidebar(ui));
         let m3 = self.m3();
+        // rodapé "Informações do perfil" (como no XMBC); precisa vir antes do CentralPanel
+        egui::Panel::bottom("pinfo").show(ui, |ui| {
+            let l = self.ui.lang;
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new(l.t("Informações do perfil", "Profile Information")).strong());
+            tabs::info(ui, edit::profile_mut(&mut self.cfg, self.sel), self.sel == 0, l);
+            ui.add_space(4.0);
+        });
         egui::CentralPanel::default().show(ui, |ui| {
             let l = self.ui.lang;
             if self.sel > 0 {
@@ -447,15 +504,33 @@ impl eframe::App for App {
                 for (f, n) in [(MatcherField::Process, l.t("Processo", "Process")), (MatcherField::Title, l.t("Título", "Title")), (MatcherField::Class, l.t("Classe", "Class"))] { self.matcher_row(ui, f, n); }
                 ui.separator();
             }
-            ui.horizontal(|ui| for i in 0..5 {
-                let n = format!("{} {}", l.t("Camada", "Layer"), i + 1);
-                let r = match &m3 { Some(r) => m3::chip(ui, r, self.layer == i, &n), None => ui.selectable_label(self.layer == i, n) };
+            // abas: camadas 0..=4, depois Scrolling (SCROLL_TAB) e Options (OPTS_TAB)
+            let titles: Vec<String> = (0..5).map(|i| edit::layer_title(edit::profile_mut(&mut self.cfg, self.sel), i, l))
+                .chain([l.t("Rolagem", "Scrolling").to_string(), l.t("Opções", "Options").to_string()]).collect();
+            ui.horizontal_wrapped(|ui| for (i, n) in titles.iter().enumerate() {
+                let r = match &m3 { Some(r) => m3::chip(ui, r, self.layer == i, n), None => ui.selectable_label(self.layer == i, n) };
                 if r.clicked() { self.layer = i; }
             });
             ui.add_space(6.0);
-            egui::ScrollArea::vertical().show(ui, |ui| self.buttons_table(ui));
+            match self.layer {
+                SCROLL_TAB => tabs::scrolling(ui, edit::profile_mut(&mut self.cfg, self.sel), l),
+                OPTS_TAB => tabs::options(ui, edit::profile_mut(&mut self.cfg, self.sel), l),
+                i => {
+                    let p = edit::profile_mut(&mut self.cfg, self.sel);
+                    let mut name = p.layer_meta.get(i).map(|m| m.name.clone()).unwrap_or_default();
+                    let mut skip = p.layer_meta.get(i).is_some_and(|m| m.skip_cycle);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(l.t("Nome da camada", "Layer name"));
+                        if ui.add(egui::TextEdit::singleline(&mut name).desired_width(220.0)).changed() { edit::set_layer_meta(p, i, |m| m.name = name.clone()); }
+                        if ui.checkbox(&mut skip, l.t("Pular nos comandos Próxima/Anterior", "Disable in Next/Previous layer commands")).changed() { edit::set_layer_meta(p, i, |m| m.skip_cycle = skip); }
+                    });
+                    ui.add_space(4.0);
+                    egui::ScrollArea::vertical().show(ui, |ui| self.buttons_table(ui));
+                }
+            }
         });
         self.picker_window(ctx);
+        self.file_window(ctx);
         if self.settings { self.settings_window(ctx); }
     }
 }

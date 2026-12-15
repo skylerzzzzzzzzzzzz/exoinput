@@ -155,8 +155,57 @@ pub struct Profile {
     #[serde(default)] pub layers: Vec<HashMap<Button, Action>>,
     /// Perfil desligado não casa com nenhuma janela (o Default não pode ser desligado).
     #[serde(default, skip_serializing_if = "is_false")] pub disabled: bool,
+    /// Nome e "pular no Próxima/Anterior" de cada camada (índice = camada-1; ausente = padrão).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub layer_meta: Vec<LayerMeta>,
+    /// Aba Scrolling do XMBC. Cada perfil tem a sua, sem herdar do Default (não medido no XMBC).
+    #[serde(default, skip_serializing_if = "is_default")] pub scroll: Scroll,
+    /// Aba Options do XMBC (só o que um daemon evdev consegue fazer).
+    #[serde(default, skip_serializing_if = "is_default")] pub opts: Opts,
 }
 fn is_false(b: &bool) -> bool { !*b }
+fn is_default<T: Default + PartialEq>(v: &T) -> bool { *v == T::default() }
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LayerMeta { pub name: String, pub skip_cycle: bool }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Scroll {
+    pub invert: bool,
+    pub invert_h: bool,
+    /// Linhas por giro da roda; 3 = o do sistema (1:1). Só vale para a roda que passa sem mapeamento.
+    pub lines: u32,
+}
+impl Default for Scroll { fn default() -> Self { Self { invert: false, invert_h: false, lines: 3 } } }
+impl Scroll {
+    /// Valor de roda a emitir para um evento que passa sem mapeamento: inverte e escala. `acc` guarda o resto em terços
+    /// (3 -> 1 linha dá 1/3 por giro; inteiro para o resto ser exato), e vale para eventos de giro inteiro e hi-res.
+    pub fn pass(&self, horizontal: bool, v: i32, acc: &mut i32) -> i32 {
+        let sign = if if horizontal { self.invert_h } else { self.invert } { -1 } else { 1 };
+        let x = v * sign * self.lines.clamp(1, 100) as i32 + *acc;
+        *acc = x % 3;
+        x / 3
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Opts {
+    /// 1..=20, 10 = velocidade do sistema (multiplica o movimento; linear, não a curva do Windows).
+    #[serde(skip_serializing_if = "Option::is_none")] pub mouse_speed: Option<u8>,
+    /// Ignora a roda mapeada que repetir antes de N ms (vertical / horizontal).
+    #[serde(skip_serializing_if = "Option::is_none")] pub ignore_v_ms: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub ignore_h_ms: Option<u32>,
+    /// Troca esquerdo e direito enquanto o perfil estiver ativo.
+    pub swap_buttons: bool,
+    /// Comando (`sh -c`) rodado quando o perfil passa a valer.
+    #[serde(skip_serializing_if = "Option::is_none")] pub run_command: Option<String>,
+}
+impl Opts {
+    pub fn speed_factor(&self) -> f32 { self.mouse_speed.map_or(1.0, |v| v.clamp(1, 20) as f32 / 10.0) }
+    pub fn ignore_ms(&self, horizontal: bool) -> Option<u32> { if horizontal { self.ignore_h_ms } else { self.ignore_v_ms } }
+}
 
 /// Que janela escolhe o perfil. O XMBC original usa a janela sob o cursor; foco é o padrão aqui porque
 /// nem todo compositor Wayland diz qual janela está sob o cursor (hoje: X11 e Hyprland; os outros caem em foco).
@@ -205,7 +254,10 @@ impl Engine {
     /// O que o botão faria agora (com `Inherit` resolvido); só para exibir.
     pub fn action_for(&self, b: Button) -> Action { self.lookup(b) }
     /// Fator a aplicar no movimento do cursor.
-    pub fn speed(&self) -> f32 { self.slow.unwrap_or(self.cycle) }
+    pub fn speed(&self) -> f32 { self.slow.unwrap_or(self.cycle) * self.profile().opts.speed_factor() }
+
+    /// Perfil que vale agora (para o daemon ler scroll/opções).
+    pub fn profile(&self) -> &Profile { self.cfg.profile_for(&self.window) }
 
     /// Relógio em ms. O backend chama a cada ~20 ms e antes de cada botão; dispara chord "soltar após N ms" e a última ação do Held.
     pub fn tick(&mut self, now: u64) -> Vec<Out> {
@@ -281,6 +333,17 @@ impl Engine {
         }
     }
 
+    /// Próxima/anterior camada pulando as marcadas com `skip_cycle`; se todas estiverem marcadas, não sai do lugar.
+    fn step_layer(&self, fwd: bool) -> u8 {
+        let (n, p) = (self.layer_count(), self.profile());
+        let mut l = self.layer;
+        for _ in 0..n {
+            l = if fwd { l % n + 1 } else if l <= 1 { n } else { l - 1 };
+            if !p.layer_meta.get(l as usize - 1).is_some_and(|m| m.skip_cycle) { return l; }
+        }
+        self.layer
+    }
+
     fn layer_count(&self) -> u8 { self.cfg.profile_for(&self.window).layers.len().clamp(1, 5) as u8 }
 
     /// Evento de botão (roda: chame down=true e depois down=false).
@@ -344,8 +407,8 @@ impl Engine {
                 vec![]
             }
             Layer(n) => { if (1..=5).contains(n) { self.layer = *n; } vec![] }
-            NextLayer => { self.layer = self.layer % self.layer_count() + 1; vec![] }
-            PrevLayer => { let n = self.layer_count(); self.layer = if self.layer <= 1 { n } else { self.layer - 1 }; vec![] }
+            NextLayer => { self.layer = self.step_layer(true); vec![] }
+            PrevLayer => { self.layer = self.step_layer(false); vec![] }
             Keys { keys, timing } => {
                 let k = keys.clone();
                 match timing {
@@ -406,6 +469,61 @@ Middle = "PrevLayer"
     fn w(p: &str) -> WindowInfo { WindowInfo { process: p.into(), ..Default::default() } }
     fn eng(toml: &str) -> Engine { Engine::new(Config::from_toml(toml).unwrap()) }
     fn press_release(e: &mut Engine, b: Button) -> (Vec<Out>, Vec<Out>) { (e.handle(b, true), e.handle(b, false)) }
+
+    #[test]
+    fn scroll_pass_inverts_scales_and_keeps_an_exact_remainder() {
+        let mut a = 0;
+        let s = Scroll::default();
+        assert_eq!((s.pass(false, 1, &mut a), s.pass(false, -2, &mut a)), (1, -2)); // padrão = não mexe
+        let s = Scroll { invert: true, lines: 1, ..Default::default() };           // 1 linha = 1/3 do normal, invertido
+        let sum: i32 = (0..12).map(|_| s.pass(false, 1, &mut a)).sum();
+        assert_eq!((sum, a), (-4, 0));                                              // 12 giros = 4 linhas, sem perder resto
+        assert_eq!(Scroll { lines: 6, ..Default::default() }.pass(false, 1, &mut 0), 2);
+        let h = Scroll { invert_h: true, ..Default::default() };
+        assert_eq!((h.pass(true, 1, &mut 0), h.pass(false, 1, &mut 0)), (-1, 1));   // horizontal e vertical são independentes
+        assert_eq!(Scroll { lines: 0, ..Default::default() }.pass(false, 3, &mut 0), 1); // 0 linhas vira 1 (nunca "morre" a roda)
+    }
+
+    #[test]
+    fn scroll_and_opts_stay_out_of_the_toml_until_used() {
+        let mut c = Config::default();
+        let t = toml::to_string(&c).unwrap();
+        assert!(!t.contains("scroll") && !t.contains("opts") && !t.contains("layer_meta"), "{t}");
+        c.default.scroll.invert = true;
+        c.default.opts = Opts { mouse_speed: Some(5), ignore_v_ms: Some(200), swap_buttons: true, run_command: Some("notify-send oi".into()), ..Default::default() };
+        c.default.layer_meta = vec![LayerMeta { name: "jogo".into(), skip_cycle: true }];
+        let back = Config::from_toml(&toml::to_string(&c).unwrap()).unwrap();
+        assert_eq!((back.default.scroll.clone(), back.default.opts.clone(), back.default.layer_meta.clone()), (c.default.scroll.clone(), c.default.opts.clone(), c.default.layer_meta.clone()));
+        // config antiga (sem as chaves novas) carrega com os padrões, e uma chave parcial não zera as linhas
+        let old = Config::from_toml("[default]\nname = \"d\"\n[default.scroll]\ninvert = true\n").unwrap();
+        assert_eq!((old.default.scroll.lines, old.default.opts.clone()), (3, Opts::default()));
+    }
+
+    #[test]
+    fn mouse_speed_option_scales_the_cursor() {
+        let mut c = Config::default();
+        c.default.opts.mouse_speed = Some(5);
+        let mut e = Engine::new(c);
+        assert_eq!(e.speed(), 0.5);
+        e.cfg.default.opts.mouse_speed = Some(40);                                  // fora da faixa: trava em 20 (2x)
+        assert_eq!(e.speed(), 2.0);
+        assert_eq!(Opts::default().speed_factor(), 1.0);
+    }
+
+    #[test]
+    fn next_prev_layer_skip_marked_layers() {
+        let mut c = Config::default();
+        c.default.layers = vec![Default::default(); 4];
+        for l in [0, 2, 3] { c.default.layers[l].insert(X1, Action::NextLayer); }
+        c.default.layers[2].insert(X2, Action::PrevLayer);
+        c.default.layer_meta = vec![LayerMeta::default(), LayerMeta { skip_cycle: true, ..Default::default() }];
+        let mut e = Engine::new(c);
+        press_release(&mut e, X1); assert_eq!(e.layer, 3);                           // 1 -> (2 pulada) -> 3
+        press_release(&mut e, X2); assert_eq!(e.layer, 1);                           // 3 -> (2 pulada) -> 1
+        e.layer = 4; press_release(&mut e, X1); assert_eq!(e.layer, 1);              // volta ao início
+        e.cfg.default.layer_meta = (0..4).map(|_| LayerMeta { skip_cycle: true, ..Default::default() }).collect();
+        e.layer = 1; press_release(&mut e, X1); assert_eq!(e.layer, 1);              // todas puladas: fica onde está
+    }
     fn keys(k: &str, t: KeyTiming) -> Action { Action::Keys { keys: k.into(), timing: t } }
     /// Engine com um único mapeamento X1 na camada 1.
     fn one(a: Action) -> Engine {

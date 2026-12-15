@@ -5,7 +5,7 @@ pkgrel=1
 pkgdesc='X-Mouse Button Control clone: per-app mouse button remapping (X11 and Wayland)'
 arch=(x86_64 aarch64)
 license=(MIT)
-depends=(gcc-libs xdotool)
+depends=(gcc-libs xdotool libxkbcommon wayland libglvnd fontconfig)
 makedepends=(cargo)
 optdepends=('kdotool: per-app profiles on KDE Wayland (AUR)'
             'sway: per-app profiles on sway'
@@ -15,12 +15,17 @@ install=xmbc.install
 
 build() {
   cd "$startdir/../.."
-  cargo build --release -p xmbc-linux --target-dir "$srcdir/target"
+  cargo build --release -p xmbc-linux -p xmbc-gui -p xmbc-tui --target-dir "$srcdir/target"
 }
 
 package() {
   cd "$startdir/../.."
   install -Dm755 "$srcdir/target/release/xmbc-linux" "$pkgdir/usr/bin/xmbc"
+  install -Dm755 "$srcdir/target/release/xmbc-gui" "$pkgdir/usr/bin/xmbc-gui"
+  install -Dm755 "$srcdir/target/release/xmbc-tui" "$pkgdir/usr/bin/xmbc-tui"
+  install -Dm644 packaging/xmbc.desktop "$pkgdir/usr/share/applications/xmbc.desktop"
+  install -Dm644 packaging/xmbc.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/xmbc.svg"
+  install -Dm644 packaging/matugen/xmbc-colors.toml "$pkgdir/usr/share/xmbc/matugen/xmbc-colors.toml"
   install -Dm644 packaging/99-xmbc-uinput.rules "$pkgdir/usr/lib/udev/rules.d/99-xmbc-uinput.rules"
   install -Dm644 packaging/xmbc-modules.conf "$pkgdir/usr/lib/modules-load.d/xmbc.conf"
   install -Dm644 packaging/xmbc.service "$pkgdir/usr/lib/systemd/user/xmbc.service"

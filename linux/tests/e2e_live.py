@@ -54,8 +54,10 @@ out = next(InputDevice(p) for p in list_devices() if InputDevice(p).name == "xmb
 while select.select([out.fd], [], [], 0.05)[0]: list(out.read())   # read() é preguiçoso: tem de ser consumido
 N, seen, t0 = 7000, 0, time.time()
 for i in range(N):
-    btn(e.BTN_LEFT, 1); btn(e.BTN_LEFT, 0); time.sleep(0.0002)
-    if i % 10 == 0 and select.select([out.fd], [], [], 0)[0]: seen += sum(1 for x in out.read() if x.type == e.EV_KEY)
+    btn(e.BTN_LEFT, 1); btn(e.BTN_LEFT, 0)
+    for _t in [time.perf_counter()]:  # espera ativa de 0,2 ms: sleep() arredonda para 15 ms em VM com timer grosso, e sem ritmo o buffer do evdev estoura
+        while time.perf_counter() - _t < 0.0002: pass
+    if i % 5 == 0 and select.select([out.fd], [], [], 0)[0]: seen += sum(1 for x in out.read() if x.type == e.EV_KEY)
 dt = time.time() - t0
 time.sleep(0.5)
 while select.select([out.fd], [], [], 0.2)[0]: seen += sum(1 for x in out.read() if x.type == e.EV_KEY)

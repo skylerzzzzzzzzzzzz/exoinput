@@ -131,3 +131,10 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 - [x] Transparência na TUI (depende do terminal; vista com `background_opacity`); [~] na GUI (`opacity` + janela transparente; não vi)
 - [ ] **Blur**: só documentado em `docs/look.md`. O eframe não expõe o blur; depende de regra do compositor, que não testei
 - [ ] Importar/exportar perfil individual pela sidebar (precisa de diálogo de arquivo)
+
+## Material 3 de verdade + temas GTK/Qt (pedido do usuário)
+- [x] Temas **GTK** e **Qt/KDE** (`core/src/system.rs`, 7 testes + 1 de ponta a ponta): cores, claro/escuro e fonte do sistema; relê a cada 3 s; `theme.toml` ainda sobrescreve. Visto na VM: Qt lendo o `kdeglobals` real (Breeze claro) e GTK com `prefer-dark` + accent roxo do `gsettings`
+- [~] GTK: testei só com o padrão do libadwaita + `gsettings`; **não testei um tema GTK de terceiros** (Dracula, Catppuccin…) nem `@define-color` com `shade()`/`mix()` (ignorados). Qt: não testei qt6ct/qt5ct em sistema real (só fixture)
+- [x] Assets do Material 3 na GUI, **só nos temas Material 3/Matugen**: Roboto, Material Icons e componentes (switch, pill, chip, FAB). Visto na tela da VM
+- [~] Os componentes não têm sombra/elevação nem foco por teclado desenhado (o egui desenha o anel de foco padrão); o FAB só tem tom de cor
+- [~] Na VM o QEMU não atualiza a faixa direita da tela (x > ~1070), então vi a GUI numa janela de 880 px; **não vi em tela cheia 1286 px**. Não é bug do app (o kitty mostrou a tela inteira antes), mas não testei em máquina real

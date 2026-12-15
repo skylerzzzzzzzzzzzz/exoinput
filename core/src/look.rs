@@ -3,6 +3,7 @@
 //! - `import = ["outro.toml"]` junta arquivos (o que importa vence), até 5 níveis; import que não existe é ignorado (mas vigiado).
 //! - Recarrega sozinho quando qualquer arquivo muda. Chave desconhecida ou cor inválida vira aviso, não quebra a UI.
 //! - Cores do wallpaper: `ThemeKind::Matugen` roda o `matugen` (em segundo plano) e usa o resultado como base dos papéis M3.
+use crate::system::{self, Sys};
 use crate::theme::{parse_hex, roles, Rgb, Roles, ThemeKind, UiConfig};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -216,7 +217,14 @@ type Job = Receiver<Result<(Palette, PathBuf), String>>;
 pub struct Appearance {
     pub look: Look,
     pub roles: Option<Roles>,
+    /// Claro/escuro em vigor: o do switch, ou o do sistema nos temas GTK/Qt.
+    pub dark: bool,
     pub warnings: Vec<String>,
+    sys: Option<Sys>,
+    sys_err: Option<String>,
+    sys_job: Option<Receiver<Result<Sys, String>>>,
+    sys_at: Instant,
+    kind: ThemeKind,
     main: Option<PathBuf>,
     files: Vec<PathBuf>,
     stamp: Vec<Option<SystemTime>>,
@@ -233,9 +241,20 @@ pub struct Appearance {
 impl Appearance {
     pub fn new() -> Self { Self::with_path(path()) }
     pub fn with_path(main: Option<PathBuf>) -> Self {
-        Self { look: Look::default(), roles: None, warnings: vec![], main, files: vec![], stamp: vec![], look_err: None, palette: None, src: None,
+        Self { look: Look::default(), roles: None, dark: true, warnings: vec![], sys: None, sys_err: None, sys_job: None, sys_at: Instant::now(), kind: ThemeKind::Default, main, files: vec![], stamp: vec![], look_err: None, palette: None, src: None,
             matugen_err: None, job: None, last_check: Instant::now(), key: None, first: true }
     }
+
+    /// Fonte em vigor (família, px): a do `theme.toml` se ela definir família; nos temas GTK/Qt, a do sistema.
+    pub fn font(&self) -> (String, f32) {
+        match (&self.sys, self.kind.is_system(), self.look.font.family.is_empty()) {
+            (Some(Sys { font: Some(f), .. }), true, true) => f.clone(),
+            _ => (self.look.font.family.clone(), self.look.font.size),
+        }
+    }
+
+    /// De onde vieram as cores do sistema (GTK/Qt), para as configurações.
+    pub fn sys_origin(&self) -> Option<&str> { self.sys.as_ref().map(|s| s.origin.as_str()) }
 
     /// Wallpaper/imagem usada pela paleta atual (para mostrar nas configurações).
     pub fn source(&self) -> Option<&Path> { self.src.as_ref().map(|s| s.0.as_path()) }
@@ -276,6 +295,24 @@ impl Appearance {
                 Err(TryRecvError::Empty) => {}
             }
         }
+        self.kind = ui.theme;
+        if ui.theme.is_system() {
+            // gsettings/arquivos fora da thread da UI; relê a cada 3 s para acompanhar o tema do sistema
+            if self.sys_job.is_none() && (self.sys_at.elapsed() > Duration::from_secs(3) || self.key.as_ref().map_or(true, |k| k.0 != ui.theme)) {
+                let gtk = ui.theme == ThemeKind::Gtk;
+                let (tx, rx) = channel();
+                std::thread::spawn(move || { let _ = tx.send(if gtk { system::gtk() } else { system::qt() }); });
+                self.sys_job = Some(rx); self.sys_at = Instant::now();
+                if self.key.as_ref().map_or(false, |k| k.0 != ui.theme) { self.sys = None; self.sys_err = None; }
+            }
+            if let Some(rx) = &self.sys_job {
+                match rx.try_recv() {
+                    Ok(r) => { self.sys_job = None; let (s, e) = match r { Ok(s) => (Some(s), None), Err(e) => (None, Some(e)) }; if s != self.sys || e != self.sys_err { changed = true; } self.sys = s; self.sys_err = e; }
+                    Err(TryRecvError::Disconnected) => self.sys_job = None,
+                    Err(TryRecvError::Empty) => {}
+                }
+            }
+        }
         let key = (ui.theme, ui.dark, ui.seed.clone());
         if changed || self.key.as_ref() != Some(&key) {
             self.resolve(ui);
@@ -288,14 +325,19 @@ impl Appearance {
     fn resolve(&mut self, ui: &UiConfig) {
         self.warnings.clear();
         self.warnings.extend(self.look_err.clone());
+        self.dark = match (ui.theme.is_system(), &self.sys) { (true, Some(s)) => s.dark, _ => ui.dark };
         let c = &self.look.colors;
-        let over = if ui.dark { &c.dark } else { &c.light };
+        let over = if self.dark { &c.dark } else { &c.light };
         let base = match ui.theme {
             ThemeKind::Matugen => {
                 self.warnings.extend(self.matugen_err.clone());
                 self.palette.as_ref().and_then(|p| p.roles(ui.dark)).or_else(|| roles(&ui.seed, ui.dark))
             }
             ThemeKind::Material3 => roles(&ui.seed, ui.dark),
+            ThemeKind::Gtk | ThemeKind::Qt => {
+                self.warnings.extend(self.sys_err.as_ref().map(|e| format!("{}: {e}", if ui.theme == ThemeKind::Gtk { "GTK" } else { "Qt" })));
+                self.sys.as_ref().map(|s| s.roles.clone()).or_else(|| roles(&ui.seed, ui.dark))
+            }
             ThemeKind::Default if c.any.is_empty() && over.is_empty() => None,
             ThemeKind::Default => roles(&ui.seed, ui.dark),
         };
@@ -437,6 +479,27 @@ mod tests {
             assert_eq!(ap.roles.clone().unwrap(), pal.roles(dark).unwrap(), "dark={dark}, avisos: {:?}", ap.warnings);   // o arquivo importado == a chamada direta
         }
         assert!(ap.warnings.is_empty() && ap.look.window.opacity == 0.9);
+    }
+
+    /// Tema Qt de ponta a ponta: kdeglobals falso -> Appearance -> papéis, claro/escuro do SISTEMA (ignora o switch) e fonte.
+    #[test]
+    fn qt_theme_follows_kdeglobals_dark_mode_and_font() {
+        let d = tmp("qt");
+        write(&d.join("kdeglobals"), "[General]\nfont=Noto Sans,10,-1,5,50,0,0,0,0,0\n[Colors:Window]\nBackgroundNormal=32,35,38\nForegroundNormal=252,252,252\n[Colors:Selection]\nBackgroundNormal=61,174,233\nForegroundNormal=252,252,252\n");
+        std::env::set_var("XDG_CONFIG_HOME", &d);
+        let mut ap = Appearance::with_path(Some(d.join("theme.toml")));
+        let ui = UiConfig { theme: ThemeKind::Qt, dark: false, ..UiConfig::default() }; // o switch diz "claro", o sistema diz escuro
+        for _ in 0..100 { ap.update(&ui); if ap.sys_origin().is_some() { break; } std::thread::sleep(Duration::from_millis(20)); }
+        assert!(ap.sys_origin().is_some(), "{:?}", ap.warnings);
+        assert_eq!((ap.roles.clone().unwrap().primary, ap.dark), ((61, 174, 233), true));
+        assert_eq!(ap.font(), ("Noto Sans".into(), 13.3));
+        write(&d.join("theme.toml"), "[font]\nfamily = \"Inter\"\nsize = 16\n");     // a fonte do theme.toml vence a do sistema
+        std::thread::sleep(Duration::from_millis(30)); ap.update(&ui);
+        assert_eq!(ap.font(), ("Inter".into(), 16.0));
+        std::fs::remove_file(d.join("kdeglobals")).unwrap();                             // sem arquivo: aviso, e cai no seed (sem travar)
+        let mut ap = Appearance::with_path(None);
+        for _ in 0..100 { ap.update(&ui); if ap.warnings.iter().any(|w| w.contains("Qt")) { break; } std::thread::sleep(Duration::from_millis(20)); }
+        assert!(ap.warnings.iter().any(|w| w.starts_with("Qt:")) && ap.roles.is_some() && !ap.dark, "{:?}", ap.warnings);
     }
 
     #[test]

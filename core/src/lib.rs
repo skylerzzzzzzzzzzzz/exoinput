@@ -8,6 +8,7 @@ pub mod edit;
 pub mod theme;
 pub mod look;
 pub mod live;
+pub mod system;
 pub use apps::running_gui_apps;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord)]

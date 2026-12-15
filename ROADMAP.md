@@ -7,6 +7,7 @@ O que está feito, parcial ou pendente item a item fica em [`PROGRESS.md`](PROGR
 - **Cores**: troca claro/escuro na barra do topo; cores do wallpaper pelo **matugen**; `theme.toml` no estilo do Alacritty (`import`, recarrega ao salvar) para cores, fonte, opacidade e tamanho da sidebar.
 - **Sidebar de perfis** mais larga e completa (ativar/desativar, copiar, mover, perfil ativo agora).
 - **TUI com o mesmo layout da GUI**, também configurável pelo `theme.toml`.
+- **Material 3 de verdade** (Roboto, ícones, componentes) só no tema M3, e temas **GTK** e **Qt** que seguem o sistema. Feito; detalhes e limites em `PROGRESS.md`.
 - **Transparência** (feita) e **blur** (documentado em `docs/look.md`; o app só pede transparência e o compositor borra; ainda não testado). Detalhes e o que está testado: `PROGRESS.md`.
 
 ## Depois

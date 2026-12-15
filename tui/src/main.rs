@@ -45,6 +45,11 @@ impl App {
         let l = self.ui.lang;
         (self.msg, self.err) = match r { Ok(s) => (s.into(), false), Err(e) => (format!("{}: {e}", l.t("erro", "error")), true) };
     }
+    /// Nos temas GTK/Qt quem decide é o sistema.
+    fn flip_dark(&mut self) {
+        if self.ui.theme.is_system() { self.say(Ok(self.ui.lang.t("claro/escuro segue o tema do sistema", "light/dark follows the system theme"))); return; }
+        self.ui.dark = !self.ui.dark; self.save_ui()
+    }
     fn save_ui(&mut self) { if let Err(e) = self.ui.save() { self.say(Err(format!("ui.toml: {e}"))); } }
     /// Traz os eventos do daemon e as mudanças do theme.toml; true = a tela precisa de novo desenho com pressa (brilho em andamento).
     fn tick(&mut self) -> bool {
@@ -94,8 +99,8 @@ impl App {
         if k == KeyCode::Char('i') { self.ui.lang = self.ui.lang.other(); self.save_ui(); return false; } // idioma, em qualquer tela
         if self.settings {
             match k {
-                KeyCode::Char('t') => { self.ui.theme = match self.ui.theme { theme::ThemeKind::Default => theme::ThemeKind::Material3, theme::ThemeKind::Material3 => theme::ThemeKind::Matugen, theme::ThemeKind::Matugen => theme::ThemeKind::Default }; self.save_ui() }
-                KeyCode::Char('d') | KeyCode::Char('m') => { self.ui.dark = !self.ui.dark; self.save_ui() }
+                KeyCode::Char('t') => { self.ui.theme = match self.ui.theme { theme::ThemeKind::Default => theme::ThemeKind::Material3, theme::ThemeKind::Material3 => theme::ThemeKind::Matugen, theme::ThemeKind::Matugen => theme::ThemeKind::Gtk, theme::ThemeKind::Gtk => theme::ThemeKind::Qt, theme::ThemeKind::Qt => theme::ThemeKind::Default }; self.save_ui() }
+                KeyCode::Char('d') | KeyCode::Char('m') => self.flip_dark(),
                 KeyCode::Char('e') => self.edit = Some((Field::Seed, self.ui.seed.clone())),
                 KeyCode::Esc | KeyCode::Char('s') => self.settings = false,
                 KeyCode::Char('q') => return true,
@@ -107,7 +112,7 @@ impl App {
         match k {
             KeyCode::Char('q') => return true,
             KeyCode::Char('s') => self.settings = true,
-            KeyCode::Char('m') => { self.ui.dark = !self.ui.dark; self.save_ui() } // claro/escuro
+            KeyCode::Char('m') => self.flip_dark(), // claro/escuro
             KeyCode::Up => self.btn = (self.btn + 8) % 9,
             KeyCode::Down => self.btn = (self.btn + 1) % 9,
             KeyCode::Left => self.sel = (self.sel + n - 1) % n,
@@ -162,9 +167,10 @@ fn draw(f: &mut Frame, app: &mut App) {
     f.render_widget(Paragraph::new(help).style(hs).wrap(Wrap { trim: true }).block(bordered(live.into())), foot);
     if app.settings {
         let u = &app.ui;
-        let mut txt = format!("{}: {:?}\n{}: {}\nseed: {}\n{}: {}\n{}", l.t("tema", "theme"), u.theme, l.t("escuro", "dark"), u.dark, u.seed,
+        let mut txt = format!("{}: {:?}\n{}: {}\nseed: {}\n{}: {}\n{}", l.t("tema", "theme"), u.theme, l.t("escuro", "dark"), app.ap.dark, u.seed,
             l.t("idioma", "language"), if l == Lang::Pt { "PT" } else { "EN" },
             l.t("(aproximação HSL do Material 3, não o HCT completo; use matugen para o real)", "(HSL approximation of Material 3, not the full HCT; use matugen for the real one)"));
+        if let Some(o) = app.ap.sys_origin().filter(|_| u.theme.is_system()) { txt += &format!("\n{}: {o}", l.t("cores de", "colors from")); }
         if let Some(p) = app.ap.source() { txt += &format!("\n{}: {}", l.t("cores de", "colors from"), p.display()); }
         for w in &app.ap.warnings { txt += &format!("\n⚠ {w}"); }
         f.render_widget(Paragraph::new(txt).style(st.base).block(bordered(l.t("Configurações", "Settings").into())), main);

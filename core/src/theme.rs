@@ -3,7 +3,13 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum ThemeKind { Default, Material3, Matugen }
+pub enum ThemeKind { Default, Material3, Matugen, Gtk, Qt }
+impl ThemeKind {
+    /// Ícones/fonte/componentes do Material 3 (a GUI só os usa nestes).
+    pub fn is_m3(self) -> bool { matches!(self, Self::Material3 | Self::Matugen) }
+    /// Cores, claro/escuro e fonte vêm do sistema.
+    pub fn is_system(self) -> bool { matches!(self, Self::Gtk | Self::Qt) }
+}
 
 /// Idioma da interface (GUI e TUI). Padrão: o do sistema (`LC_ALL`/`LC_MESSAGES`/`LANG` começando com "pt"), senão inglês.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]

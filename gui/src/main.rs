@@ -11,6 +11,8 @@ use xmbc_core::look::{self, Appearance};
 use xmbc_core::theme::{parse_hex, Lang, Roles, ThemeKind, UiConfig};
 use xmbc_core::*;
 
+mod m3;
+
 fn c32((r, g, b): (u8, u8, u8)) -> Color32 { Color32::from_rgb(r, g, b) }
 
 /// Cor do botão apertado quando não há papéis M3 (tema Default).
@@ -35,6 +37,8 @@ fn visuals(r: &Roles, dark: bool, radius: u8, opacity: f32) -> egui::Visuals {
     w.noninteractive.bg_stroke.color = outline;
     w.noninteractive.fg_stroke.color = on_surface;
     for s in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] { s.corner_radius = rad; }
+    // contorno fino: sem ele a caixa desligada de um checkbox some no fundo (visto no tema Qt claro)
+    for s in [&mut w.inactive, &mut w.hovered] { s.bg_stroke = egui::Stroke::new(1.0, outline); }
     w.noninteractive.corner_radius = rad;
     // Botões "tonais" do M3: fundo = surface_container misturado com primary, texto on_surface.
     // O egui usa fg_stroke de `inactive` também para texto solto (abas, menus, checkbox), então tem de contrastar com a superfície.
@@ -63,9 +67,10 @@ fn system_font(family: &str) -> Option<(Vec<u8>, u32)> {
     Some((std::fs::read(file).ok()?, idx.trim().parse().unwrap_or(0)))
 }
 
-fn apply_font(ctx: &egui::Context, family: &str, size: f32) {
+fn apply_font(ctx: &egui::Context, family: &str, size: f32, m3: bool) {
     let mut fd = egui::FontDefinitions::default();
-    if let Some((bytes, index)) = system_font(family) {
+    m3::install(&mut fd, m3 && family.is_empty()); // Roboto é a fonte do M3, a menos que o theme.toml/sistema peça outra
+    if let Some((bytes, index)) = system_font(family).filter(|_| !m3 || !family.is_empty()) {
         let mut data = egui::FontData::from_owned(bytes);
         data.index = index;
         fd.font_data.insert("sys".into(), Arc::new(data));
@@ -113,7 +118,7 @@ struct App {
     path: String,
     ui: UiConfig,
     ap: Appearance,
-    font_key: Option<(String, u32)>,
+    font_key: Option<(String, u32, bool)>,
     seed_buf: String,
     settings: bool,
     err: bool,
@@ -139,18 +144,23 @@ impl App {
             apps: vec![], kinds, msg: String::new(), live: Client::start(move || wake.request_repaint()), pulses: Pulses::default(), live_profile: String::new() }
     }
 
+    /// Papéis de cor quando o tema é Material 3 (liga ícones, Roboto e componentes do M3).
+    fn m3(&self) -> Option<Roles> { self.ui.theme.is_m3().then(|| self.ap.roles.clone()).flatten() }
+
     /// Cor do botão apertado.
     fn accent(&self) -> Color32 { self.ap.roles.as_ref().map_or(DEFAULT_HIGHLIGHT, |r| c32(r.highlight)) }
 
     fn apply_look(&mut self, ctx: &egui::Context) {
         let l = &self.ap.look;
-        let key = (l.font.family.clone(), l.font.size.to_bits());
-        if self.font_key.as_ref() != Some(&key) { apply_font(ctx, &key.0, l.font.size); self.font_key = Some(key); }
+        let (fam, size) = self.ap.font();
+        let key = (fam, size.to_bits(), self.ui.theme.is_m3());
+        if self.font_key.as_ref() != Some(&key) { apply_font(ctx, &key.0, size, key.2); self.font_key = Some(key); }
+        let dark = self.ap.dark;
         let v = match &self.ap.roles {
-            Some(r) => visuals(r, self.ui.dark, l.window.radius, l.window.opacity),
-            None => plain_visuals(self.ui.dark, l.window.radius, l.window.opacity),
+            Some(r) => visuals(r, dark, l.window.radius, l.window.opacity),
+            None => plain_visuals(dark, l.window.radius, l.window.opacity),
         };
-        let theme = if self.ui.dark { egui::Theme::Dark } else { egui::Theme::Light };
+        let theme = if dark { egui::Theme::Dark } else { egui::Theme::Light };
         ctx.set_theme(theme);
         ctx.set_visuals_of(theme, v);
     }
@@ -213,15 +223,20 @@ impl App {
                 ui.label(l.t("Tema", "Theme"));
                 ui.selectable_value(&mut self.ui.theme, ThemeKind::Default, "Default");
                 ui.selectable_value(&mut self.ui.theme, ThemeKind::Material3, "Material 3");
-                ui.selectable_value(&mut self.ui.theme, ThemeKind::Matugen, l.t("Matugen (wallpaper)", "Matugen (wallpaper)"));
+                ui.selectable_value(&mut self.ui.theme, ThemeKind::Matugen, "Matugen (wallpaper)");
+                ui.selectable_value(&mut self.ui.theme, ThemeKind::Gtk, "GTK");
+                ui.selectable_value(&mut self.ui.theme, ThemeKind::Qt, "Qt / KDE");
             });
-            ui.checkbox(&mut self.ui.dark, l.t("Escuro", "Dark"));
+            if self.ui.theme.is_system() {
+                ui.small(format!("{}: {}", l.t("cores, fonte e claro/escuro vêm do sistema", "colors, font and light/dark come from the system"), self.ap.sys_origin().unwrap_or("…")));
+            } else { ui.checkbox(&mut self.ui.dark, l.t("Escuro", "Dark")); }
+            if self.ui.theme.is_m3() { ui.small(l.t("Material 3: fonte Roboto, ícones e componentes do M3 (só neste tema).", "Material 3: Roboto font, icons and M3 components (this theme only).")); }
             if self.ui.theme == ThemeKind::Matugen {
                 match self.ap.source() {
                     Some(p) => ui.small(format!("{}: {}", l.t("cores de", "colors from"), p.display())),
                     None => ui.small(l.t("lendo o wallpaper…", "reading the wallpaper…")),
                 };
-            } else {
+            } else if !self.ui.theme.is_system() {
                 ui.horizontal(|ui| {
                     ui.label("Seed");
                     let mut rgb = parse_hex(&self.ui.seed).map(|(r, g, b)| [r, g, b]).unwrap_or([0x67, 0x50, 0xA4]);
@@ -243,7 +258,7 @@ impl App {
     fn sidebar(&mut self, ui: &mut egui::Ui) {
         let l = self.ui.lang;
         let up = self.live.connected();
-        let hi = self.accent();
+        let (hi, m3) = (self.accent(), self.m3());
         let dim = ui.visuals().widgets.noninteractive.fg_stroke.color.gamma_multiply(0.65);
         ui.add_space(4.0);
         ui.heading(l.t("Perfis", "Profiles"));
@@ -256,7 +271,9 @@ impl App {
                     if i == 0 { ui.add_space(ui.spacing().interact_size.x * 0.0 + 22.0); } // alinha com as caixas dos outros
                     else {
                         let mut on = !*off;
-                        if ui.checkbox(&mut on, "").on_hover_text(l.t("Ligar/desligar este perfil", "Turn this profile on/off")).changed() { edit::profile_mut(&mut self.cfg, i).disabled = !on; }
+                        let tip = l.t("Ligar/desligar este perfil", "Turn this profile on/off");
+                        let ch = match &m3 { Some(r) => m3::switch(ui, r, &mut on, true), None => ui.checkbox(&mut on, "") }.on_hover_text(tip).changed();
+                        if ch { edit::profile_mut(&mut self.cfg, i).disabled = !on; }
                     }
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
@@ -271,14 +288,34 @@ impl App {
             }
         });
         ui.separator();
-        ui.horizontal_wrapped(|ui| {
-            if ui.button(l.t("Adicionar", "Add")).clicked() { self.sel = edit::add_profile(&mut self.cfg); }
-            if ui.button(l.t("Copiar", "Copy")).clicked() { self.sel = edit::copy_profile(&mut self.cfg, self.sel); }
-            if ui.add_enabled(self.sel > 0, egui::Button::new(l.t("Excluir", "Delete"))).clicked() { self.sel = edit::delete_profile(&mut self.cfg, self.sel); }
-            let tip = l.t("O primeiro perfil da lista que casa com a janela vence", "The first profile in the list that matches the window wins");
-            if ui.add_enabled(self.sel > 1, egui::Button::new("▲")).on_hover_text(tip).clicked() { self.sel = edit::move_profile(&mut self.cfg, self.sel, true); }
-            if ui.add_enabled(self.sel > 0 && self.sel < self.cfg.profiles.len(), egui::Button::new("▼")).on_hover_text(tip).clicked() { self.sel = edit::move_profile(&mut self.cfg, self.sel, false); }
-        });
+        let (can_del, can_up, can_down) = (self.sel > 0, self.sel > 1, self.sel > 0 && self.sel < self.cfg.profiles.len());
+        let tip = l.t("O primeiro perfil da lista que casa com a janela vence", "The first profile in the list that matches the window wins");
+        let (mut add, mut copy, mut del, mut up_, mut down);
+        match &m3 {
+            Some(r) => {
+                (copy, del, up_, down) = (false, false, false, false);
+                add = m3::fab(ui, r, m3::ic::ADD, l.t("Adicionar", "Add")).clicked();
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    copy = m3::pill(ui, r, Some(m3::ic::COPY), "", false).on_hover_text(l.t("Copiar", "Copy")).clicked();
+                    del = ui.add_enabled_ui(can_del, |ui| m3::pill(ui, r, Some(m3::ic::DELETE), "", false)).inner.on_hover_text(l.t("Excluir", "Delete")).clicked();
+                    up_ = ui.add_enabled_ui(can_up, |ui| m3::pill(ui, r, Some(m3::ic::UP), "", false)).inner.on_hover_text(tip).clicked();
+                    down = ui.add_enabled_ui(can_down, |ui| m3::pill(ui, r, Some(m3::ic::DOWN), "", false)).inner.on_hover_text(tip).clicked();
+                });
+            }
+            None => { (add, copy, del, up_, down) = (false, false, false, false, false); ui.horizontal_wrapped(|ui| {
+                add = ui.button(l.t("Adicionar", "Add")).clicked();
+                copy = ui.button(l.t("Copiar", "Copy")).clicked();
+                del = ui.add_enabled(can_del, egui::Button::new(l.t("Excluir", "Delete"))).clicked();
+                up_ = ui.add_enabled(can_up, egui::Button::new("▲")).on_hover_text(tip).clicked();
+                down = ui.add_enabled(can_down, egui::Button::new("▼")).on_hover_text(tip).clicked();
+            }); }
+        }
+        if add { self.sel = edit::add_profile(&mut self.cfg); }
+        if copy { self.sel = edit::copy_profile(&mut self.cfg, self.sel); }
+        if del { self.sel = edit::delete_profile(&mut self.cfg, self.sel); }
+        if up_ { self.sel = edit::move_profile(&mut self.cfg, self.sel, true); }
+        if down { self.sel = edit::move_profile(&mut self.cfg, self.sel, false); }
     }
 
     fn buttons_table(&mut self, ui: &mut egui::Ui) {
@@ -324,21 +361,35 @@ impl eframe::App for App {
         // enquanto algo brilha, ~60 quadros/s; parado, só acorda para olhar se o theme.toml mudou
         ctx.request_repaint_after(Duration::from_millis(if self.pulses.active(Instant::now()) { 16 } else { 500 }));
         let l = self.ui.lang;
+        let (m3, sys) = (self.m3(), self.ui.theme.is_system());
         egui::Panel::top("top").show(ui, |ui| ui.horizontal(|ui| {
-            if ui.button(l.t("Salvar", "Save")).clicked() { self.save(); }
-            if ui.button(l.t("Carregar", "Load")).clicked() { self.load(); }
-            if ui.button("⚙").on_hover_text(l.t("Configurações", "Settings")).clicked() { self.settings = true; }
+            let (save_t, load_t, set_t) = (l.t("Salvar", "Save"), l.t("Carregar", "Load"), l.t("Configurações", "Settings"));
+            let (save, load, set) = match &m3 {
+                Some(r) => (m3::pill(ui, r, Some(m3::ic::SAVE), save_t, true).clicked(), m3::pill(ui, r, Some(m3::ic::LOAD), load_t, false).clicked(),
+                    m3::pill(ui, r, Some(m3::ic::SETTINGS), "", false).on_hover_text(set_t).clicked()),
+                None => (ui.button(save_t).clicked(), ui.button(load_t).clicked(), ui.button("⚙").on_hover_text(set_t).clicked()),
+            };
+            if save { self.save(); } if load { self.load(); } if set { self.settings = true; }
             ui.colored_label(if self.err { ui.visuals().error_fg_color } else { ui.visuals().text_color() }, &self.msg);
             if !self.ap.warnings.is_empty() { ui.colored_label(ui.visuals().error_fg_color, "⚠").on_hover_text(self.ap.warnings.join("\n")); }
             // da direita para a esquerda: idioma, claro/escuro, estado do daemon
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let (before, dark) = (self.ui.lang, self.ui.dark);
-                ui.selectable_value(&mut self.ui.lang, Lang::En, "EN").on_hover_text(l.t("Idioma", "Language"));
-                ui.selectable_value(&mut self.ui.lang, Lang::Pt, "PT").on_hover_text(l.t("Idioma", "Language"));
+                let lang = self.ui.lang;
+                let lang_tip = l.t("Idioma", "Language");
+                for (v, n) in [(Lang::En, "EN"), (Lang::Pt, "PT")] {
+                    let r = match &m3 { Some(r) => m3::chip(ui, r, lang == v, n), None => ui.selectable_label(lang == v, n) };
+                    if r.on_hover_text(lang_tip).clicked() { self.ui.lang = v; }
+                }
                 ui.add_space(8.0);
-                ui.selectable_value(&mut self.ui.dark, true, l.t("Escuro", "Dark")).on_hover_text(l.t("Tema claro/escuro", "Light/dark theme"));
-                ui.selectable_value(&mut self.ui.dark, false, l.t("Claro", "Light")).on_hover_text(l.t("Tema claro/escuro", "Light/dark theme"));
-                if self.ui.lang != before || self.ui.dark != dark { self.save_ui(); }
+                // nos temas GTK/Qt quem manda é o sistema: o switch mostra o modo dele e fica desabilitado
+                let mut dark = self.ap.dark;
+                let tip = if sys { l.t("segue o tema do sistema", "follows the system theme") } else { l.t("Tema claro/escuro", "Light/dark theme") };
+                ui.add_enabled_ui(!sys, |ui| match &m3 {
+                    Some(r) => { m3::icon_label(ui, r, m3::ic::DARK); m3::switch(ui, r, &mut dark, false).on_hover_text(tip); m3::icon_label(ui, r, m3::ic::LIGHT); }
+                    None => { ui.selectable_value(&mut dark, true, l.t("Escuro", "Dark")).on_hover_text(tip); ui.selectable_value(&mut dark, false, l.t("Claro", "Light")).on_hover_text(tip); }
+                });
+                if !sys && dark != self.ap.dark { self.ui.dark = dark; }
+                if self.ui.lang != lang || (!sys && self.ui.dark != self.ap.dark) { self.save_ui(); }
                 ui.add_space(8.0);
                 let up = self.live.connected();
                 let (dot, tip) = if up { (Color32::from_rgb(0x4c, 0xaf, 0x50), l.t("daemon conectado: os cliques acendem aqui", "daemon connected: clicks light up here")) }
@@ -348,6 +399,7 @@ impl eframe::App for App {
         }));
         let side = self.ap.look.window.sidebar_width;
         egui::Panel::left(("profiles", side as u32)).resizable(true).default_size(side).size_range(180.0..=600.0).show(ui, |ui| self.sidebar(ui));
+        let m3 = self.m3();
         egui::CentralPanel::default().show(ui, |ui| {
             let l = self.ui.lang;
             if self.sel > 0 {
@@ -359,7 +411,11 @@ impl eframe::App for App {
                 for (f, n) in [(MatcherField::Process, l.t("Processo", "Process")), (MatcherField::Title, l.t("Título", "Title")), (MatcherField::Class, l.t("Classe", "Class"))] { self.matcher_row(ui, f, n); }
                 ui.separator();
             }
-            ui.horizontal(|ui| for i in 0..5 { ui.selectable_value(&mut self.layer, i, format!("{} {}", l.t("Camada", "Layer"), i + 1)); });
+            ui.horizontal(|ui| for i in 0..5 {
+                let n = format!("{} {}", l.t("Camada", "Layer"), i + 1);
+                let r = match &m3 { Some(r) => m3::chip(ui, r, self.layer == i, &n), None => ui.selectable_label(self.layer == i, n) };
+                if r.clicked() { self.layer = i; }
+            });
             ui.add_space(6.0);
             egui::ScrollArea::vertical().show(ui, |ui| self.buttons_table(ui));
         });
@@ -379,7 +435,9 @@ fn main() -> eframe::Result {
         Err(_) => Config::default(),
     };
     // app_id fixo: é por ele que as regras de blur do compositor (docs/look.md) reconhecem a janela
-    let vp = egui::ViewportBuilder::default().with_inner_size([1040.0, 660.0]).with_app_id("xmbc").with_transparent(true);
+    // transparente só se o theme.toml pedir (opacity < 1; mudar isso exige reiniciar): janela opaca é mais barata e não depende do compositor
+    let transparent = look::path().map_or(false, |p| look::load_from(&p).look.window.opacity < 1.0);
+    let vp = egui::ViewportBuilder::default().with_inner_size([1040.0, 660.0]).with_app_id("xmbc").with_transparent(transparent);
     eframe::run_native("XMBC", eframe::NativeOptions { viewport: vp, ..Default::default() }, Box::new(|cc| Ok(Box::new(App::new(cfg, path, &cc.egui_ctx)))))
 }
 
@@ -411,6 +469,15 @@ mod tests {
     }
 
     /// A linha do botão apertado é tingida com o destaque: o texto precisa continuar legível por cima (nos dois modos e no destaque padrão).
+    #[test]
+    fn unchecked_checkbox_outline_is_visible() {
+        for dark in [true, false] {
+            let r = xmbc_core::theme::roles("#6750A4", dark).unwrap();
+            let v = visuals(&r, dark, 12, 1.0);
+            assert!(contrast(v.widgets.inactive.bg_stroke.color, v.panel_fill) >= 3.0, "dark={dark}"); // 3:1 é o mínimo do WCAG para componentes de UI
+        }
+    }
+
     #[test]
     fn pressed_row_text_stays_readable() {
         for dark in [true, false] {

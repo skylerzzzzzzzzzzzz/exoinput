@@ -59,3 +59,13 @@ Se você já roda o matugen a cada troca de wallpaper, use o template pronto em 
   - **KDE**: Configurações do Sistema → Regras de janela → classe `xmbc` → *Desfoque do fundo*.
   - **TUI**: o blur é do terminal (kitty `background_blur`, Alacritty `window.blur`, ou a regra do compositor).
   - Estas regras **não foram testadas por nós**: veja o `PROGRESS.md`.
+
+## Temas do sistema (GTK e Qt) e Material 3
+
+Em ⚙ Configurações há cinco temas: **Default**, **Material 3**, **Matugen**, **GTK** e **Qt / KDE**.
+
+- **Material 3 e Matugen** usam os assets do M3 na GUI: fonte **Roboto**, ícones **Material Icons** (arredondados) e componentes do M3 (switch, botão pill, chips, FAB). Os outros temas ficam com os widgets normais. Roboto e os ícones são Apache 2.0 (`gui/assets/NOTICE.md`). A TUI não tem assets (é terminal); ela usa só as cores.
+- **GTK** lê o `gsettings` (`color-scheme`, `font-name`, `accent-color`) e os `@define-color` do `gtk.css` do tema e do usuário (`~/.config/gtk-3.0|4.0/gtk.css`). O que faltar vem do padrão do libadwaita.
+- **Qt / KDE** lê `~/.config/kdeglobals` (`[Colors:Window]`, `[Colors:Selection]`, `[Colors:View]`, `[General] font`). Sem KDE, lê a paleta personalizada do **qt6ct/qt5ct** (precisa de `custom_palette=true`).
+- Nos dois, **claro/escuro, cores e fonte vêm do sistema** (o switch fica desabilitado e mostra o modo dele). Relê a cada 3 s, então acompanha a troca de tema do sistema. Uma família em `[font]` do `theme.toml` ainda vence a do sistema, e `[colors]` do `theme.toml` ainda sobrescreve papéis.
+- Limites: `@define-color` com `shade()`/`mix()` é ignorado (usa o padrão do Adwaita naquele papel); outros apps Qt sem KDE nem qt6ct (ex.: só `QT_QPA_PLATFORMTHEME` com Kvantum) não são lidos.

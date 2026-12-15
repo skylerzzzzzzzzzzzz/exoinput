@@ -86,6 +86,15 @@ Globais:
 - [ ] Velocidade do cursor: 4 velocidades ciclicas, aceleração (enhance pointer precision), overlay do número da camada
 - [ ] Idiomas (pacotes `.xmbclp`)
 
+## Armadilhas que o changelog do XMBC mostra (viram testes nossos; nada copiado)
+- [ ] **Hotplug / suspender e voltar:** o daemon enumera os mouses uma vez só. Se o mouse for desconectado ou o PC voltar do suspend, a thread do dispositivo sai e ele nunca mais é capturado (bug real, o XMBC teve o equivalente: #674). Falta monitorar udev e recapturar.
+- [ ] Repeat: cancelar quando outro botão/chord é apertado (#816, #822) e não gerar repetições extras com cliques rápidos (#814). Hoje o `RepeatStart` só para no `RepeatStop` ou ao iniciar outro.
+- [ ] Deadlock entre a thread de repeat e a do hook (#820): o repeat trava `out`, o handler trava `eng` e depois `out`. Revisar a ordem dos locks e testar sob carga.
+- [ ] Rolagem de alta resolução (smooth scroll) mapeada para ação (#717): testar com mouse real
+- [ ] Button Held: cancelar se mover o mouse (#734); atrasos acumulados em sequências com espera (#809)
+- [ ] Salvar a config quando a pasta foi apagada (#808): criar o diretório; importar TOML inválido sem travar (#712)
+- [ ] Atalhos de mídia/volume com repetição e passos configuráveis (#754)
+
 ## Fora de escopo
 - macOS: removido a pedido.
 - Ações exclusivas do Windows (Charms Bar, Cortana, Flip 3D, Metro Snap, Magnifier, RDP, hook timeout).

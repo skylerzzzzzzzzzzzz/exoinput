@@ -89,7 +89,7 @@ Globais:
 - [ ] GUI: perfil novo a partir da lista de apps abertos (já existe o seletor) e "No Change" para desfazer um mapeamento
 
 ## Armadilhas que o changelog do XMBC mostra (viram testes nossos; nada copiado)
-- [ ] **Hotplug / suspender e voltar:** o daemon enumera os mouses uma vez só. Se o mouse for desconectado ou o PC voltar do suspend, a thread do dispositivo sai e ele nunca mais é capturado (bug real, o XMBC teve o equivalente: #674). Falta monitorar udev e recapturar.
+- [x] **Hotplug / suspender e voltar:** o daemon reenumera os mouses a cada 2 s e recaptura. Antes capturava só ao iniciar. `e2e_hotplug.py`: binário antigo falha 2/2, novo passa 2/2 (mouse virtual que aparece depois e que some e volta). Não testado com suspend real nem com mouse USB físico.
 - [ ] Repeat: cancelar quando outro botão/chord é apertado (#816, #822) e não gerar repetições extras com cliques rápidos (#814). Hoje o `RepeatStart` só para no `RepeatStop` ou ao iniciar outro.
 - [ ] Deadlock entre a thread de repeat e a do hook (#820): o repeat trava `out`, o handler trava `eng` e depois `out`. Revisar a ordem dos locks e testar sob carga.
 - [ ] Rolagem de alta resolução (smooth scroll) mapeada para ação (#717): testar com mouse real

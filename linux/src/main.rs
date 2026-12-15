@@ -1,6 +1,8 @@
 //! Daemon: captura mouses via evdev (EVIOCGRAB), reemite via uinput. Funciona em X11 e Wayland.
 mod watcher;
 use evdev::{uinput::VirtualDevice, AttributeSet, Device, EventType, InputEvent, KeyCode, RelativeAxisCode};
+use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::{thread, time::Duration};
@@ -131,15 +133,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         thread::sleep(Duration::from_millis(150));
     });
 
-    let mut hs = vec![];
-    for (p, d) in evdev::enumerate() {
-        let is_mouse = d.supported_keys().is_some_and(|k| k.contains(KeyCode::BTN_LEFT)) && d.supported_relative_axes().is_some();
-        if !is_mouse || d.name().is_some_and(|n| n.contains("xmbc")) { continue; }
-        eprintln!("capturando {} ({:?})", d.name().unwrap_or("?"), p);
-        let s = sh.clone();
-        hs.push(thread::spawn(move || handle_device(d, s)));
+    // Hotplug: reenumera a cada 2s. shortcut: polling em vez de monitor udev (sem dependência extra); trocar se o custo importar.
+    let live: Arc<Mutex<HashSet<PathBuf>>> = Default::default();
+    loop {
+        for (p, d) in evdev::enumerate() {
+            let is_mouse = d.supported_keys().is_some_and(|k| k.contains(KeyCode::BTN_LEFT)) && d.supported_relative_axes().is_some();
+            if !is_mouse || d.name().is_some_and(|n| n.contains("xmbc")) { continue; }
+            if !live.lock().unwrap().insert(p.clone()) { continue; }
+            eprintln!("capturando {} ({:?})", d.name().unwrap_or("?"), p);
+            let (s, l) = (sh.clone(), live.clone());
+            thread::spawn(move || { handle_device(d, s); l.lock().unwrap().remove(&p); });
+        }
+        thread::sleep(Duration::from_secs(2));
     }
-    if hs.is_empty() { return Err("nenhum mouse encontrado (grupo input?)".into()); }
-    hs.into_iter().for_each(|h| { let _ = h.join(); });
-    Ok(())
 }

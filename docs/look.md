@@ -69,3 +69,6 @@ Em ⚙ Configurações há cinco temas: **Default**, **Material 3**, **Matugen**
 - **Qt / KDE** lê `~/.config/kdeglobals` (`[Colors:Window]`, `[Colors:Selection]`, `[Colors:View]`, `[General] font`). Sem KDE, lê a paleta personalizada do **qt6ct/qt5ct** (precisa de `custom_palette=true`).
 - Nos dois, **claro/escuro, cores e fonte vêm do sistema** (o switch fica desabilitado e mostra o modo dele). Relê a cada 3 s, então acompanha a troca de tema do sistema. Uma família em `[font]` do `theme.toml` ainda vence a do sistema, e `[colors]` do `theme.toml` ainda sobrescreve papéis.
 - Limites: `@define-color` com `shade()`/`mix()` é ignorado (usa o padrão do Adwaita naquele papel); outros apps Qt sem KDE nem qt6ct (ex.: só `QT_QPA_PLATFORMTHEME` com Kvantum) não são lidos.
+
+## A TUI é um subtema
+GUI e TUI compartilham o mesmo tema (`ui.toml`): escolher Material 3, Matugen, GTK ou Qt muda as cores das duas, e nos temas GTK/Qt o claro/escuro também vem do sistema. A diferença é só o que um terminal não tem: **a fonte é sempre a do seu terminal** (Roboto, ícones e componentes do M3 são só da GUI), e a transparência/blur é do terminal. Na TUI, `t` troca o tema (em Configurações, `s`) e `m` o claro/escuro.

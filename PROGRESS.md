@@ -138,3 +138,4 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 - [x] Assets do Material 3 na GUI, **só nos temas Material 3/Matugen**: Roboto, Material Icons e componentes (switch, pill, chip, FAB). Visto na tela da VM
 - [~] Os componentes não têm sombra/elevação nem foco por teclado desenhado (o egui desenha o anel de foco padrão); o FAB só tem tom de cor
 - [~] Na VM o QEMU não atualiza a faixa direita da tela (x > ~1070), então vi a GUI numa janela de 880 px; **não vi em tela cheia 1286 px**. Não é bug do app (o kitty mostrou a tela inteira antes), mas não testei em máquina real
+- [x] TUI como subtema: segue o tema escolhido (Material 3, Matugen, GTK, Qt) com a fonte do terminal. Conferido rodando a TUI em cada tema (cores de fundo diferentes: M3 roxo, Matugen laranja do wallpaper, GTK Adwaita, Qt Breeze)

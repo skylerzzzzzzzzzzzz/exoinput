@@ -188,6 +188,8 @@ struct App {
     font_key: Option<(String, u32, bool)>,
     seed_buf: String,
     settings: bool,
+    /// "Aplicar" clicado e ainda sem resposta do daemon
+    applying: Option<Instant>,
     /// valor do slider de escala (só vira `ui.scale` ao soltar) e o zoom já aplicado ao egui
     scale_buf: f32,
     applied_scale: f32,
@@ -213,7 +215,7 @@ impl App {
         loop { let k = edit::next_kind(kinds.last().unwrap()); if k == Action::None { break; } kinds.push(k); }
         ctx.options_mut(|o| o.zoom_with_keyboard = false); // o zoom é o da tela de configurações, que persiste
         let wake = ctx.clone();
-        Self { cfg, path, seed_buf: ui.seed.clone(), ui, ap: Appearance::new(), font_key: None, settings: false, scale_buf: 1.0, applied_scale: 1.0, err: false, sel: 0, layer: 0, file: Option::None, picker: Option::None,
+        Self { cfg, path, seed_buf: ui.seed.clone(), ui, ap: Appearance::new(), font_key: None, settings: false, applying: None, scale_buf: 1.0, applied_scale: 1.0, err: false, sel: 0, layer: 0, file: Option::None, picker: Option::None,
             apps: vec![], kinds, msg: String::new(), live: Client::start(move || wake.request_repaint()), pulses: Pulses::default(), live_profile: String::new() }
     }
 
@@ -247,10 +249,15 @@ impl App {
     fn save(&mut self) {
         let r = toml::to_string_pretty(&self.cfg).map_err(|e| e.to_string()).and_then(|t| {
             if let Some(d) = std::path::Path::new(&self.path).parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
-            std::fs::write(&self.path, t).map_err(|e| e.to_string())
+            let tmp = format!("{}.tmp", self.path); // atômico: o daemon recarrega ao ver o arquivo mudar e não pode pegar um arquivo pela metade
+            std::fs::write(&tmp, t).and_then(|_| std::fs::rename(&tmp, &self.path)).map_err(|e| e.to_string())
         });
         let l = self.ui.lang;
-        self.say(r.map(|_| l.t("salvo", "saved")));
+        match r {
+            Ok(()) if self.live.connected() => { self.applying = Some(Instant::now()); self.say(Ok(l.t("aplicando…", "applying…"))); }
+            Ok(()) => self.say(Ok(l.t("salvo; o daemon está desligado, vale quando ele ligar", "saved; the daemon is off, it applies when it starts"))),
+            Err(e) => self.say(Err(e)),
+        }
     }
 
     fn load(&mut self) {
@@ -515,7 +522,12 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
-        for e in self.live.poll() { match e { Live::Profile(n) => self.live_profile = n, e => self.pulses.apply(&e) } }
+        for e in self.live.poll() { match e {
+            Live::Profile(n) => self.live_profile = n,
+            Live::Reload(ok) if self.applying.take().is_some() => { let l = self.ui.lang; self.say(if ok { Ok(l.t("aplicado", "applied")) } else { Err(l.t("o daemon recusou o arquivo (veja o log: journalctl --user -u xmbc); continua valendo o anterior", "the daemon rejected the file (see journalctl --user -u xmbc); the previous one stays active").into()) }); }
+            e => self.pulses.apply(&e),
+        } }
+        if self.applying.is_some_and(|t| t.elapsed() > Duration::from_secs(3)) { self.applying = None; let l = self.ui.lang; self.say(Err(l.t("salvo, mas o daemon não confirmou (versão antiga?)", "saved, but the daemon did not confirm (old version?)").into())); }
         if self.ap.update(&self.ui) { self.apply_look(ctx); }
         // enquanto algo brilha, ~60 quadros/s; parado, só acorda para olhar se o theme.toml mudou
         ctx.request_repaint_after(Duration::from_millis(if self.pulses.active(Instant::now()) { 16 } else { 500 }));
@@ -524,11 +536,11 @@ impl eframe::App for App {
         let l = self.ui.lang;
         let (m3, sys) = (self.m3(), self.ui.theme.is_system());
         egui::Panel::top("top").frame(egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(12, 10))).show(ui, |ui| ui.horizontal(|ui| {
-            let (save_t, load_t, set_t) = (l.t("Salvar", "Save"), l.t("Carregar", "Load"), l.t("Configurações", "Settings"));
+            let (save_t, load_t, set_t) = (l.t("Aplicar", "Apply"), l.t("Carregar", "Load"), l.t("Configurações", "Settings"));
             let (save, load, set) = match &m3 {
-                Some(r) => (m3::pill(ui, r, Some(m3::ic::SAVE), save_t, true).clicked(), m3::pill(ui, r, Some(m3::ic::LOAD), load_t, false).clicked(),
+                Some(r) => (m3::pill(ui, r, Some(m3::ic::CHECK), save_t, true).on_hover_text(l.t("Salva e o daemon passa a usar já", "Saves, and the daemon starts using it right away")).clicked(), m3::pill(ui, r, Some(m3::ic::LOAD), load_t, false).clicked(),
                     m3::pill(ui, r, Some(m3::ic::SETTINGS), "", false).on_hover_text(set_t).clicked()),
-                None => (ui.button(save_t).clicked(), ui.button(load_t).clicked(), ui.button("⚙").on_hover_text(set_t).clicked()),
+                None => (ui.button(save_t).on_hover_text(l.t("Salva e o daemon passa a usar já", "Saves, and the daemon starts using it right away")).clicked(), ui.button(load_t).clicked(), ui.button("⚙").on_hover_text(set_t).clicked()),
             };
             if save { self.save(); } if load { self.load(); } if set { self.settings = true; }
             ui.colored_label(if self.err { ui.visuals().error_fg_color } else { ui.visuals().text_color() }, &self.msg);

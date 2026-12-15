@@ -1,13 +1,14 @@
 //! Eventos ao vivo do daemon para as UIs (GUI/TUI): linhas de texto num socket Unix local.
 //!   `B <botão> <1|0> <ação...>`  botão do mouse apertado/solto; a ação é o que ele dispara agora
 //!   `P <nome do perfil>`         perfil que casa com a janela atual
+//!   `R ok` | `R err`             o daemon recarregou o config.toml (sem detalhe do erro: ele pode citar o texto de uma macro; vai para o log)
 //! Só botões do mouse: nenhuma tecla passa por aqui. O socket é 0600 em `$XDG_RUNTIME_DIR` (ou `XMBC_SOCK`).
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Live { Btn { b: String, down: bool, action: String }, Profile(String) }
+pub enum Live { Btn { b: String, down: bool, action: String }, Profile(String), Reload(bool) }
 
 pub fn sock_path() -> PathBuf {
     if let Some(p) = std::env::var_os("XMBC_SOCK") { return p.into(); }
@@ -20,12 +21,14 @@ impl Live {
         match self {
             Live::Btn { b, down, action } => format!("B {b} {} {}\n", *down as u8, clean(action)),
             Live::Profile(n) => format!("P {}\n", clean(n)),
+            Live::Reload(ok) => format!("R {}\n", if *ok { "ok" } else { "err" }),
         }
     }
     pub fn decode(l: &str) -> Option<Live> {
         let l = l.trim_end_matches(['\n', '\r']);
         match l.split_once(' ')? {
             ("P", n) => Some(Live::Profile(n.into())),
+            ("R", r) => Some(Live::Reload(r == "ok")),
             ("B", r) => {
                 let mut it = r.splitn(3, ' ');
                 let (b, d) = (it.next()?, it.next()?);
@@ -109,6 +112,8 @@ mod tests {
                   Live::Btn { b: "X1".into(), down: true, action: String::new() }] {
             assert_eq!(Live::decode(&e.encode()).unwrap(), e);
         }
+        assert_eq!(Live::decode(&Live::Reload(true).encode()), Some(Live::Reload(true)));
+        assert_eq!(Live::decode(&Live::Reload(false).encode()), Some(Live::Reload(false)));
         assert_eq!(Live::Profile("a\nb".into()).encode(), "P a b\n");                    // quebra de linha não vaza para o protocolo
         for bad in ["", "B", "B Left", "B Left 2 x", "Z foo", "B Left x y"] { assert_eq!(Live::decode(bad), None, "{bad:?}"); }
     }

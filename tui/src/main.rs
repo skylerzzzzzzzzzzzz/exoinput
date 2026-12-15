@@ -136,7 +136,8 @@ impl App {
             KeyCode::Char('l') if self.sel > 0 => self.open_matcher(MatcherField::Class),
             KeyCode::Char('w') => {
                 // erros de escrita viram mensagem; nunca derrubam a TUI com edições não salvas
-                let r = toml::to_string_pretty(&self.cfg).map_err(|e| e.to_string()).and_then(|t| std::fs::write(&self.path, t).map_err(|e| e.to_string()));
+                // gravação atômica (temporário + rename): o daemon recarrega ao ver o arquivo mudar e não pode pegar um pela metade
+                let r = toml::to_string_pretty(&self.cfg).map_err(|e| e.to_string()).and_then(|t| { let tmp = format!("{}.tmp", self.path); std::fs::write(&tmp, t).and_then(|_| std::fs::rename(&tmp, &self.path)).map_err(|e| e.to_string()) });
                 let l = self.ui.lang;
                 self.say(r.map(|_| l.t("salvo", "saved")));
             }

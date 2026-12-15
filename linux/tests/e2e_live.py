@@ -75,6 +75,7 @@ except BlockingIOError: pass
 check("o cliente travado foi derrubado pelo daemon (EOF depois de ler o que ficou no buffer)", eof)
 stuck.close()
 fresh = connect()
+time.sleep(0.3)  # o daemon registra o cliente numa thread própria: apertar antes disso perde o evento (corrida do teste, não do daemon)
 btn(e.BTN_SIDE, 1); btn(e.BTN_SIDE, 0)
 check("cliente novo ainda recebe", len([x for x in lines(fresh) if x.startswith("B X1")]) == 2)
 

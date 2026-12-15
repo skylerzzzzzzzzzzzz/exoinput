@@ -174,3 +174,12 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 - [x] **Per-window profile on real KDE Wayland**: with the GUI focused, the live socket reported the profile whose matcher is `class = "xmbc"` (kdotool). Config restored after the check
 - [~] Window under the cursor (`profile_by = "cursor"`) on KDE: not tested. Simulated keys reaching a KDE app: not tested
 - [ ] **Not measured yet on the real XMBC**: profile inheritance of Options, "invert" on a mapped wheel, speed curve. The Windows XMBC is running on the user's PC (started 19:10, config differs from my backup), so I did not touch it. Needs it closed first
+
+## Apply (user: "the apply button is missing")
+- [x] **Daemon reloads `config.toml` by itself** when the file changes (checked every 150 ms), keeps the old config if the new one does not parse, keeps pressed-button state, and tells the UIs over the live socket (`R ok` / `R err`, no detail: a parse error can quote a macro's text, which stays in the log). Before this, saving in the GUI did nothing until the daemon was restarted
+- [x] **Apply button** in the GUI top bar (replaces *Save*: two buttons doing the same thing was clutter). It saves, then shows "applying…" and then "applied" only when the daemon confirms; says so if the daemon is off or does not answer in 3 s, or rejects the file
+- [x] GUI and TUI write the file atomically (temp file + rename): the daemon must never read a half-written file, which parses as an empty (default) config
+- [x] `e2e_reload.py` 6/6: new file applies without restart, `R ok`, broken TOML gives `R err` and the old config keeps working, daemon stays alive. Seen on the KDE VM: click on Apply, daemon log "config recarregada", bar shows "applied"
+- [~] `profile_by` (focus/cursor) is still read only at daemon start; changing it needs a restart
+- [x] `e2e_live.py` had a race (button pressed before the daemon had registered a new client): fixed in the test; 6/6 runs pass
+- [ ] TUI: `w` saves (and the daemon applies), but the TUI does not show "applied" yet

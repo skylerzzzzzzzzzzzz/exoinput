@@ -10,7 +10,6 @@ use xmbc_core::theme::{Rgb, Roles};
 pub mod ic {
     pub const SETTINGS: char = '\u{e8b8}';
     pub const ADD: char = '\u{e145}';
-    pub const SAVE: char = '\u{e161}';
     pub const LOAD: char = '\u{e2c8}';
     pub const DARK: char = '\u{e51c}';
     pub const LIGHT: char = '\u{e518}';
@@ -18,8 +17,8 @@ pub mod ic {
     pub const MORE: char = '\u{e5d4}';
     pub const BACK: char = '\u{e5c4}';
     #[cfg(test)]
-    pub const ALL: [(&str, char); 9] = [("arrow_back", BACK), ("more_vert", MORE), ("settings", SETTINGS), ("add", ADD),
-        ("save", SAVE), ("folder_open", LOAD), ("dark_mode", DARK), ("light_mode", LIGHT), ("check", CHECK)];
+    pub const ALL: [(&str, char); 8] = [("arrow_back", BACK), ("more_vert", MORE), ("settings", SETTINGS), ("add", ADD),
+        ("folder_open", LOAD), ("dark_mode", DARK), ("light_mode", LIGHT), ("check", CHECK)];
 }
 
 pub fn icons() -> FontFamily { FontFamily::Name("icons".into()) }

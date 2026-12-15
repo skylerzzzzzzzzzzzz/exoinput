@@ -188,7 +188,7 @@ fn handle_device(mut dev: Device, sh: Arc<Shared>) {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::args().nth(1).ok_or("uso: xmbc <config.toml>")?;
-    let cfg = Config::from_toml(&std::fs::read_to_string(path)?)?;
+    let cfg = Config::from_toml(&std::fs::read_to_string(&path)?)?;
 
     let mut keys = AttributeSet::<KeyCode>::new();
     (1..0x2ff).for_each(|c| keys.insert(KeyCode(c)));
@@ -201,7 +201,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let by = sh.eng.lock().unwrap().cfg.profile_by;
     thread::spawn(move || {
         let mut last: Option<String> = None;
+        let mtime = || std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        let mut seen = mtime();
         loop {
+            // "Aplicar" na UI (ou editar o arquivo à mão) = recarregar. Config inválida: fica a anterior. O estado dos botões apertados é mantido.
+            if mtime() != seen {
+                seen = mtime();
+                match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|s| Config::from_toml(&s).map_err(|e| e.to_string())) {
+                    Ok(c) => { s2.eng.lock().unwrap().cfg = c; eprintln!("config recarregada"); s2.hub.send(&Live::Reload(true)); }
+                    Err(e) => { eprintln!("config NÃO recarregada (continua a anterior): {e}"); s2.hub.send(&Live::Reload(false)); }
+                }
+            }
             let w = if by == ProfileBy::Cursor { watcher::at_cursor() } else { watcher::focused() };
             // sem janela em foco (ou foco ilegível) = perfil Default; manter o da janela anterior deixava o perfil de um app já fechado valendo
             let (name, cmd) = { let mut e = s2.eng.lock().unwrap(); e.set_window(w.unwrap_or_default()); s2.hub.set_profile(e.profile_name()); (e.profile_name().to_string(), e.profile().opts.run_command.clone()) };

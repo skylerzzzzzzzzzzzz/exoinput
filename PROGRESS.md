@@ -106,3 +106,8 @@ Globais:
 ## Fora de escopo
 - macOS: removido a pedido.
 - Ações exclusivas do Windows (Charms Bar, Cortana, Flip 3D, Metro Snap, Magnifier, RDP, hook timeout).
+
+## Ideias a checar (vindas da leitura do XMBC-Linux, ver docs/reference-xmbc-linux-notes.md)
+- [ ] Conferir em Hyprland/KDE se uma tecla simulada pelo daemon chega num app (hoje só leio a saída do uinput); se não chegar, separar um dispositivo virtual de teclado
+- [ ] Pular dispositivos virtuais de terceiros ao escolher o mouse (hoje só excluo o meu pelo nome)
+- [ ] X11: foco da janela por evento em vez de `xdotool` a cada 150 ms

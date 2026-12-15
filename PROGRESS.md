@@ -11,7 +11,8 @@
 - [x] Tecla "tap" com intervalo entre descer e subir (3 ms pedidos; medido 15 ms na VM, o timer da VM é grosso). Teste `e2e.py`: binário antigo 0,0 ms (falha), novo passa
 - [x] Perfil pela janela **sob o cursor** (`profile_by = "cursor"` na config; padrão `focus`). Hyprland testado (`e2e_cursor.py` 4/4: foco numa janela, cursor em outra). X11 escrito, **não testado**. sway, KDE e GNOME caem em foco (sem API de janela sob o cursor)
 - [ ] `profile_by` na TUI e na GUI (hoje só no TOML)
-- [x] Button Chording (sub-mapa)
+- [x] Button Chording completo, **conferido contra o XMBC** em caixa-preta: ação Default (No Chord), bloquear até formar, soltar após N ms, soltar ao mover (`ChordCfg`; TOML: `Chord = { block, unblock_after_ms, unblock_on_move, default, map }`). 18 testes no `core` + `e2e_chord.py` 8/8 no daemon
+- [ ] Chording: editar o sub-mapa e as opções na TUI e na GUI (só TOML); distância exata do "mover" não medida (uso 5 px somados)
 - [x] Sticky (click-drag, teclas presas, repeat)
 - [x] Slow down cursor (pressionado / sticky) e Cycle speed
 - [x] Mídia, operações de janela, Run
@@ -69,7 +70,6 @@ Ações (a lista inteira tem 135 itens; Windows-only como Charms Bar, Cortana, F
 - [ ] Drag to Move Window / Drag to Size Window
 - [ ] Layer Modifier Revert; Same As Layer 1; 10 camadas
 - [ ] Atalhos de sistema que têm equivalente no Linux: copiar/colar/cortar/desfazer/refazer, Next/Previous Window, Alt-Tab, Show Desktop, Snap Window (4 lados), Maximize/Minimize/Restore/Close, Virtual Desktop (novo/fechar/esq/dir), Print Screen, Lock Workstation, Screensaver, Monitor power saving, Brilho +/-, Abrir navegador/e-mail/arquivos, Search Selected Text, Web Search Selected Text, Open Emoji Keyboard
-- [ ] Chording: "Unblock after N ms" e "Unblock when the cursor moves" (4 px), bloquear ou deixar passar o botão original
 
 Simulated Keys:
 - [ ] Bloquear ou passar o botão original; randomizar o delay do repeat em 10%; delay do repeat configurável (0 = taxa do sistema); "só enviar se o processo do perfil está ativo"

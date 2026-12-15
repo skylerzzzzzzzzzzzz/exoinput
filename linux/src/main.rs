@@ -109,6 +109,8 @@ fn handle_device(mut dev: Device, sh: Arc<Shared>) {
             // eventos hi-res duplicam o wheel; somem junto com o mapeado
             if wheel_mapped && t == EventType::RELATIVE && (c == 11 || c == 12) { continue; }
             if t == EventType::RELATIVE && (c == RelativeAxisCode::REL_X.0 || c == RelativeAxisCode::REL_Y.0) {
+                let outs = sh.eng.lock().unwrap().moved(v.unsigned_abs()); // "soltar o chord ao mover"
+                if !outs.is_empty() { o.extend(to_events(&sh, outs, None)); }
                 let f = sh.eng.lock().unwrap().speed();
                 if f != 1.0 {
                     let i = (c == RelativeAxisCode::REL_Y.0) as usize;
@@ -142,6 +144,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let w = if by == ProfileBy::Cursor { watcher::at_cursor() } else { watcher::focused() };
         if let Some(w) = w { s2.eng.lock().unwrap().set_window(w); }
         thread::sleep(Duration::from_millis(150));
+    });
+
+    // Relógio do motor (chord: "soltar após N ms"). shortcut: poll de 20 ms, erro de até 20 ms no tempo.
+    let s3 = sh.clone();
+    let t0 = std::time::Instant::now();
+    thread::spawn(move || loop {
+        let outs = s3.eng.lock().unwrap().tick(t0.elapsed().as_millis() as u64);
+        if !outs.is_empty() {
+            let ev = to_events(&s3, outs, None);
+            if !ev.is_empty() { let _ = s3.out.lock().unwrap().emit(&ev); }
+        }
+        thread::sleep(Duration::from_millis(20));
     });
 
     // Hotplug: reenumera a cada 2s. shortcut: polling em vez de monitor udev (sem dependência extra); trocar se o custo importar.

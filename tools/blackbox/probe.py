@@ -55,9 +55,15 @@ class INP(ctypes.Structure):
 
 def xbtn(n, down):
     """n=1 (X1/botão 4) ou 2 (X2/botão 5)."""
+    LOG.append((round((time.perf_counter() - T0) * 1000), "send", "X%d %s" % (n, "down" if down else "up"), ""))
     i = INP(type=0, mi=MI(0, 0, n, 0x80 if down else 0x100, 0, MARK))
     u.SendInput(1, ctypes.byref(i), ctypes.sizeof(INP))
 def click(n, hold=0.05): xbtn(n, True); time.sleep(hold); xbtn(n, False)
+def move(dx, dy=0):
+    """Movimento relativo do mouse (gera evento no hook; SetCursorPos não gera)."""
+    LOG.append((round((time.perf_counter() - T0) * 1000), "send", "move %+d" % dx, ""))
+    i = INP(type=0, mi=MI(dx, dy, 0, 0x0001, 0, MARK))
+    u.SendInput(1, ctypes.byref(i), ctypes.sizeof(INP))
 
 def start():
     threading.Thread(target=_pump, daemon=True).start()

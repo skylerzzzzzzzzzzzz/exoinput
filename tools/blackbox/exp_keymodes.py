@@ -5,7 +5,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 import probe
 
 DIR = os.path.expandvars(r"%APPDATA%\Highresolution Enterprises\XMouseButtonControl")
-CFG, ORIG = os.path.join(DIR, "XMBCSettings.xml"), os.path.expanduser("~/xmbc-blackbox/XMBCSettings.xml.orig")  # backup da config real, feito antes
+CFG, ORIG = os.path.join(DIR, "XMBCSettings.xml"), os.path.expanduser("~/xmbc-blackbox/XMBCSettings.xml.orig")
 EXE = r"C:\Program Files\Highresolution Enterprises\X-Mouse Button Control\XMouseButtonControl.exe"
 LOGF = os.path.join(DIR, "XMouseButtonControl.log")
 

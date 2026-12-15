@@ -23,3 +23,24 @@ perfil de teste só para `python.exe`. Nenhum binário do XMBC foi lido ou decom
 - **O perfil é escolhido pela janela sob o cursor**, não pela janela em foco (a sonda só funcionou depois de pôr o cursor em cima da janela dela). O daemon tem `profile_by = "cursor"` para isso (padrão `focus`).
 - Logo depois de abrir, o XMBC leva um instante para ativar o perfil (a 1ª rodada saiu vazia).
 - Rodando sem admin ele roda em integridade média e funciona na janela da sonda.
+## Button Chording (X1 = botão do chord, X2 dentro do chord, ação "Default (No Chord)")
+
+Medido com `tools/blackbox/exp_chord.py` (3 variantes de opções × 5 cenários).
+
+Com **"Block / Delay original button action until chord is established"** ligado (padrão):
+- O botão original nunca chega ao app.
+- Botão sozinho: a ação Default roda ao **soltar**.
+- Botão + outro botão: a ação do chord roda quando o **outro botão é pressionado**. Vários chords seguidos funcionam. Ao soltar o botão do chord depois de usá-lo, **nada** roda.
+- **"Unblock after N ms"** ligado: segurado por N ms (medido 754 ms para 750), o Default roda **nesse instante**, uma vez. Soltar depois não repete. O chord morre: o outro botão passa a agir normal.
+- **"Unblock when the mouse moves"** ligado: ao mover o mouse o Default roda **na hora** e o chord morre (o outro botão age normal).
+- Com as duas opções desligadas, segurar e mover não mudam nada e o Default roda só ao soltar, mesmo depois de muito tempo.
+
+Com o bloqueio **desligado**: o Default roda ao **pressionar**, o chord continua valendo (inclusive depois de mover o mouse) e soltar não roda nada.
+
+Não medido: a distância exata do "mover" (o XML guarda `UnblockMPixels="5"`, o manual diz 4 px), o que acontece com o original se o Default for "No Change" (o meu motor repete o clique completo ao soltar) e o chord com ações de rolagem.
+
+## Formato do XML (só o necessário para os testes)
+- `action="28"` = Simulated Keys, `action="40"` = No Change, `action="128"` = Button Chording. O Chording grava um bloco filho:
+  `<chords Description BlockUntilEstablished UnblockAfterDelay UnblockDelay UnblockMovement UnblockMPixels="5">` com um elemento por botão (`Left`, `Right`, `Middle`, `XLeft`, `XRight`, `TiltLeft`, `TiltRight`, `WheelUp`, `WheelDown`); o elemento com o **nome do próprio botão do chord** é a ação "Default (No Chord)".
+- Armadilha da automação: mudar um dropdown da janela por teclado (PostMessage) altera só o texto, o XMBC não grava o valor. Para testar, escrever o XML direto.
+

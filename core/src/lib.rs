@@ -26,13 +26,33 @@ pub enum KeyTiming {
     Both,                       // 9 ao pressionar e ao soltar
 }
 
+/// Button Chording. Comportamento medido no XMBC 2.20.5 (docs/xmbc-observed-behaviour.md).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChordCfg {
+    pub map: HashMap<Button, Action>,
+    /// "Default (No Chord)": roda ao soltar o botão se nenhum chord foi usado. `None` = o clique original.
+    pub default: Box<Action>,
+    /// Com `true` o botão original é segurado até o chord se definir; com `false` o default roda ao pressionar.
+    pub block: bool,
+    /// Depois de N ms segurado, roda o default e o chord morre. 0 = desligado.
+    pub unblock_after_ms: u32,
+    /// Ao mover o mouse (>= `CHORD_MOVE_PX`), roda o default e o chord morre.
+    pub unblock_on_move: bool,
+}
+impl Default for ChordCfg {
+    fn default() -> Self { Self { map: HashMap::new(), default: Box::new(Action::None), block: true, unblock_after_ms: 750, unblock_on_move: true } }
+}
+/// shortcut: soma |dx|+|dy| desde o aperto; o XMBC guarda 5 px no XML mas não medi a métrica exata. Ajustar se o gesto pesar.
+pub const CHORD_MOVE_PX: u32 = 5;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Action {
     None,                       // "No Change (Don't intercept)": passa o evento original
     Inherit,                    // "Same As Default Profile"
     Disabled,
     Keys { keys: String, #[serde(default)] timing: KeyTiming },   // ex.: "ctrl+c"
-    Chord(HashMap<Button, Action>), // enquanto este botão está preso, outro botão usa este mapa
+    Chord(ChordCfg),            // enquanto este botão está preso, outro botão usa `map`
     Hold(Button),               // "Button Held": espelha o botão (desce/sobe junto)
     Click(Button),              // clique completo (Left/Right/Middle/X1/X2)
     DoubleClick(Button),
@@ -113,6 +133,8 @@ impl Config {
     }
 }
 
+struct ChordState { b: Button, cfg: ChordCfg, t0: u64, moved: u32, used: bool, fired: bool }
+
 pub struct Engine {
     pub cfg: Config,
     pub layer: u8,
@@ -122,15 +144,55 @@ pub struct Engine {
     slow: Option<f32>,
     cycle: f32,
     cycle_i: usize,
+    chord: Option<ChordState>,
+    now: u64,                         // ms, atualizado por `tick`
 }
 
 impl Engine {
     pub fn new(cfg: Config) -> Self {
-        Self { cfg, layer: 1, window: WindowInfo::default(), latched: HashMap::new(), sticky: HashSet::new(), slow: None, cycle: 1.0, cycle_i: 0 }
+        Self { cfg, layer: 1, window: WindowInfo::default(), latched: HashMap::new(), sticky: HashSet::new(), slow: None, cycle: 1.0, cycle_i: 0, chord: None, now: 0 }
     }
     pub fn set_window(&mut self, w: WindowInfo) { self.window = w; }
     /// Fator a aplicar no movimento do cursor.
     pub fn speed(&self) -> f32 { self.slow.unwrap_or(self.cycle) }
+
+    /// Relógio em ms. O backend chama a cada ~20 ms; dispara o "soltar após N ms" do chord.
+    pub fn tick(&mut self, now: u64) -> Vec<Out> {
+        self.now = now;
+        match &self.chord {
+            Some(c) if c.cfg.block && !c.fired && !c.used && c.cfg.unblock_after_ms > 0 && now.saturating_sub(c.t0) >= c.cfg.unblock_after_ms as u64 => self.fire_chord_default(),
+            _ => vec![],
+        }
+    }
+    /// Movimento do mouse (|dx|+|dy|). Dispara o "soltar ao mover" do chord.
+    pub fn moved(&mut self, px: u32) -> Vec<Out> {
+        match &mut self.chord {
+            Some(c) if c.cfg.block && !c.fired && !c.used && c.cfg.unblock_on_move => {
+                c.moved += px;
+                if c.moved >= CHORD_MOVE_PX { return self.fire_chord_default(); }
+                vec![]
+            }
+            _ => vec![],
+        }
+    }
+    /// Roda o default do chord agora (pressionar) e marca como disparado; o soltar do botão libera.
+    fn fire_chord_default(&mut self) -> Vec<Out> {
+        let Some(c) = &mut self.chord else { return vec![] };
+        c.fired = true;
+        let (b, d) = (c.b, (*c.cfg.default).clone());
+        if d == Action::None { vec![Out::Btn(b, true)] } else { self.press(&d, b) }
+    }
+    fn end_chord(&mut self) -> Vec<Out> {
+        let Some(c) = self.chord.take() else { return vec![] };
+        let d = *c.cfg.default;
+        match (c.fired, c.used, d == Action::None) {
+            (true, _, true) => vec![Out::Btn(c.b, false)],
+            (true, _, false) => self.release(&d, c.b),
+            (false, true, _) => vec![],
+            (false, false, true) => vec![Out::Btn(c.b, true), Out::Btn(c.b, false)], // "sem mudança": o clique original, agora completo
+            (false, false, false) => { let mut o = self.press(&d, c.b); o.extend(self.release(&d, c.b)); o }
+        }
+    }
 
     fn lookup(&self, b: Button) -> Action {
         let at = |p: &Profile| p.layers.get(self.layer as usize - 1).and_then(|l| l.get(&b)).cloned();
@@ -146,10 +208,26 @@ impl Engine {
     /// Evento de botão (roda: chame down=true e depois down=false).
     pub fn handle(&mut self, b: Button, down: bool) -> Vec<Out> {
         if !down {
+            if self.chord.as_ref().is_some_and(|c| c.b == b) { self.latched.remove(&b); return self.end_chord(); }
             return match self.latched.remove(&b) { Some(a) => self.release(&a, b), None => vec![Out::Pass] };
         }
-        let chord = self.latched.values().find_map(|a| if let Action::Chord(m) = a { Some(m) } else { None });
-        let a = match chord { Some(m) => m.get(&b).cloned().unwrap_or(Action::None), None => self.lookup(b) };
+        // outro botão enquanto um chord está aberto: usa o mapa do chord (some se o default já disparou por tempo/movimento)
+        if let Some(c) = &mut self.chord {
+            if c.b != b && (!c.cfg.block || !c.fired) {
+                let a = c.cfg.map.get(&b).cloned().unwrap_or(Action::None);
+                c.used |= a != Action::None;
+                let outs = self.press(&a, b);
+                self.latched.insert(b, a);
+                return outs;
+            }
+        }
+        let a = self.lookup(b);
+        if let Action::Chord(cfg) = &a {
+            let block = cfg.block;
+            self.chord = Some(ChordState { b, cfg: cfg.clone(), t0: self.now, moved: 0, used: false, fired: false });
+            self.latched.insert(b, a);
+            return if block { vec![] } else { self.fire_chord_default() };
+        }
         let outs = self.press(&a, b);
         self.latched.insert(b, a);
         outs
@@ -300,15 +378,85 @@ Middle = "PrevLayer"
     fn hold_and_chord() {
         let mut e = one(Action::Hold(Left));
         assert_eq!(press_release(&mut e, X1), (vec![Out::Btn(Left, true)], vec![Out::Btn(Left, false)]));
-        let chord = Action::Chord(HashMap::from([(Left, Action::Click(Right))]));
-        let mut e = one(chord);
+        let mut e = one(Action::Chord(chord(|_| {})));
         assert_eq!(e.handle(X1, true), vec![]);
         assert_eq!(e.handle(Left, true), vec![Out::Btn(Right, true), Out::Btn(Right, false)]);
         e.handle(Left, false);
         assert_eq!(e.handle(Right, true), vec![Out::Pass]); // sem entrada no chord
         e.handle(Right, false);
-        e.handle(X1, false);
-        assert_eq!(e.handle(Left, true), vec![Out::Pass]); // chord acabou
+        assert_eq!(e.handle(X1, false), vec![]);            // chord usado: soltar não roda o default
+        assert_eq!(e.handle(Left, true), vec![Out::Pass]);  // chord acabou
+    }
+
+    /// Chord com X1 como botão, Left -> clique direito, default = tecla b (Pressed). `f` ajusta as opções.
+    fn chord(f: impl FnOnce(&mut ChordCfg)) -> ChordCfg {
+        let mut c = ChordCfg { map: HashMap::from([(Left, Action::Click(Right))]), default: Box::new(keys("b", KeyTiming::Pressed)), ..Default::default() };
+        f(&mut c); c
+    }
+    fn tap_b() -> Vec<Out> { vec![Out::Tap("b".into())] }
+
+    #[test]
+    fn chord_default_fires_on_release_and_never_with_chord() {
+        let mut e = one(Action::Chord(chord(|_| {})));
+        assert_eq!(e.handle(X1, true), vec![]);                  // original segurado
+        assert_eq!(e.handle(X1, false), tap_b());                // sozinho: default ao soltar
+        e.handle(X1, true); e.handle(Left, true); e.handle(Left, false);
+        assert_eq!(e.handle(X1, false), vec![]);                 // usou o chord: nada ao soltar
+    }
+
+    #[test]
+    fn chord_unblock_after_delay_kills_chord() {
+        let mut e = one(Action::Chord(chord(|_| {})));
+        e.tick(1000); e.handle(X1, true);
+        assert_eq!(e.tick(1749), vec![]);
+        assert_eq!(e.tick(1750), tap_b());                       // 750 ms: default dispara
+        assert_eq!(e.tick(2400), vec![]);                        // só uma vez
+        assert_eq!(e.handle(Left, true), vec![Out::Pass]);       // chord morreu: botão age normal
+        e.handle(Left, false);
+        assert_eq!(e.handle(X1, false), vec![]);                 // soltar não repete o default
+    }
+
+    #[test]
+    fn chord_unblock_on_move() {
+        let mut e = one(Action::Chord(chord(|_| {})));
+        e.handle(X1, true);
+        assert_eq!(e.moved(2), vec![]);
+        assert_eq!(e.moved(3), tap_b());                         // 5 px acumulados
+        assert_eq!(e.handle(Left, true), vec![Out::Pass]);
+    }
+
+    #[test]
+    fn chord_without_block_fires_default_on_press_and_chord_stays() {
+        let mut e = one(Action::Chord(chord(|c| c.block = false)));
+        assert_eq!(e.handle(X1, true), tap_b());
+        assert_eq!(e.moved(50), vec![]);                         // mover não mata o chord neste modo
+        assert_eq!(e.tick(5000), vec![]);
+        assert_eq!(e.handle(Left, true), vec![Out::Btn(Right, true), Out::Btn(Right, false)]);
+        e.handle(Left, false);
+        assert_eq!(e.handle(X1, false), vec![]);
+    }
+
+    #[test]
+    fn chord_options_off_wait_for_release() {
+        let mut e = one(Action::Chord(chord(|c| { c.unblock_after_ms = 0; c.unblock_on_move = false; })));
+        e.handle(X1, true);
+        assert_eq!(e.tick(60_000), vec![]);
+        assert_eq!(e.moved(500), vec![]);
+        assert_eq!(e.handle(X1, false), tap_b());                // default só ao soltar, mesmo depois de muito tempo
+    }
+
+    #[test]
+    fn chord_default_none_replays_the_original_click() {
+        let mut e = one(Action::Chord(ChordCfg::default()));
+        assert_eq!(e.handle(X1, true), vec![]);
+        assert_eq!(e.handle(X1, false), vec![Out::Btn(X1, true), Out::Btn(X1, false)]);
+    }
+
+    #[test]
+    fn chord_toml() {
+        let c = Config::from_toml("[default]\nname=\"D\"\n[[default.layers]]\nX1 = { Chord = { block = false, default = { Keys = { keys = \"b\" } } } }\n").unwrap();
+        let Action::Chord(c) = &c.default.layers[0][&X1] else { panic!() };
+        assert!(!c.block && c.unblock_after_ms == 750 && c.unblock_on_move);   // o que não foi escrito usa o padrão
     }
 
     #[test]

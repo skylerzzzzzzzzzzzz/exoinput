@@ -23,7 +23,7 @@ pub fn next_kind(a: &Action) -> Action {
         None => Inherit, Inherit => Disabled, Disabled => Click(Left), Click(_) => DoubleClick(Left), DoubleClick(_) => Hold(Left),
         Hold(_) => StickyHold(Left), StickyHold(_) => Keys { keys: String::new(), timing: KeyTiming::default() },
         // shortcut: Chord criado vazio, sub-mapa só editável no TOML
-        Keys { .. } => Chord(HashMap::new()), Chord(_) => Scroll { dx: 0, dy: -1 },
+        Keys { .. } => Chord(ChordCfg::default()), Chord(_) => Scroll { dx: 0, dy: -1 },
         // shortcut: Scroll fixo em dy=-1, ajustar dx/dy direto no TOML
         Scroll { .. } => Slow { factor: FACTORS[0], sticky: false }, Slow { .. } => CycleSpeed(CYCLES[0].to_vec()),
         CycleSpeed(_) => Media(MEDIA[0]), Media(_) => Window(WINOPS[0]), Window(_) => Layer(1),

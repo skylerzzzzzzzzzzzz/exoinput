@@ -70,7 +70,7 @@ fn params(ui: &mut egui::Ui, id: usize, mut a: Action) -> Action {
         Layer(n) => { ui.add(egui::DragValue::new(n).range(1..=5)); }
         Run(s) => { ui.text_edit_singleline(s); }
         // shortcut: sub-mapa do chord só editável no TOML; construir editor aninhado se for necessário.
-        Chord(m) => { ui.label(format!("{} entradas (edite no TOML)", m.len())); }
+        Chord(m) => { ui.label(format!("{} entradas (edite no TOML)", m.map.len())); }
         _ => {}
     }
     a

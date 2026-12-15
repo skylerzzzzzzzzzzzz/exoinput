@@ -39,7 +39,7 @@ fn label(a: &Action) -> &'static str {
     use Action::*;
     match a {
         None => "No Change", Inherit => "Same As Default Profile", Disabled => "Disable", Keys { .. } => "Simulated Keys",
-        Chord(_) => "Button Chording", Hold(_) => "Button Held", Click(_) => "Click", DoubleClick(_) => "Double Click",
+        Chord(_) => "Button Chording", Held(_) => "Button Held", Hold(_) => "Hold Button", Click(_) => "Click", DoubleClick(_) => "Double Click",
         StickyHold(_) => "Sticky Button (click-drag)", Scroll { .. } => "Wheel / Tilt", Slow { .. } => "Slow Down",
         CycleSpeed(_) => "Cycle Speed", Media(_) => "Media", Window(_) => "Window Operation", Layer(_) => "Go To Layer",
         NextLayer => "Next Layer", PrevLayer => "Previous Layer", Run(_) => "Run",
@@ -71,6 +71,7 @@ fn params(ui: &mut egui::Ui, id: usize, mut a: Action) -> Action {
         Run(s) => { ui.text_edit_singleline(s); }
         // shortcut: sub-mapa do chord só editável no TOML; construir editor aninhado se for necessário.
         Chord(m) => { ui.label(format!("{} entradas (edite no TOML)", m.map.len())); }
+        Held(h) => { ui.label(format!("{} passos (edite no TOML)", h.steps.len())); }
         _ => {}
     }
     a

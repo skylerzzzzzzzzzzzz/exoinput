@@ -6,7 +6,7 @@
 - [x] Perfis por processo / título / classe, com fallback para o Default
 - [x] Camadas 1–5, próxima/anterior camada
 - [x] Ações: desativar, "mesmo que o Default", sem mudança (não interceptar)
-- [x] Cliques (esq/dir/meio/X1/X2), duplo clique, Button Held, roda e tilt
+- [x] Cliques (esq/dir/meio/X1/X2), duplo clique, Hold Button (espelha o botão), roda e tilt
 - [x] Simulated Keys com os 9 modos de tempo: comportamento conferido contra o XMBC 2.20.5 em caixa-preta (`docs/xmbc-observed-behaviour.md`); Sticky Hold corrigido (desliga ao soltar)
 - [x] Tecla "tap" com intervalo entre descer e subir (3 ms pedidos; medido 15 ms na VM, o timer da VM é grosso). Teste `e2e.py`: binário antigo 0,0 ms (falha), novo passa
 - [x] Perfil pela janela **sob o cursor** (`profile_by = "cursor"` na config; padrão `focus`). Hyprland testado (`e2e_cursor.py` 4/4: foco numa janela, cursor em outra). X11 escrito, **não testado**. sway, KDE e GNOME caem em foco (sem API de janela sob o cursor)
@@ -62,7 +62,8 @@ Correções ao que eu tinha dito antes:
 
 Ações (a lista inteira tem 135 itens; Windows-only como Charms Bar, Cortana, Flip 3D ficam de fora):
 - [x] No Change, Same As Default, Disable, cliques 1–5, Double Click, roda/tilt, Sticky left/right/middle/4/5, camada N/próxima/anterior, mídia, Run, Slow down (pressed/sticky), Cycle speed, Simulated Keys (9 métodos), Button Chording
-- [ ] Button Held (ação por tempo, até 3)
+- [x] Button Held (ação por tempo, até 3 passos + Normal Click, "esperar soltar", abort ao mover para Normal ou Last), **conferido contra o XMBC** em caixa-preta. TOML: `Held = { normal, steps = [{ms, action}], wait_release, abort = "Off|Normal|Last" }`. 6 testes no `core` + `e2e_held.py` 10/10 no daemon
+- [ ] Held: editar passos na TUI e na GUI (só TOML); distância exata do abort (uso 5 px); borda exata do tempo (±15 ms)
 - [ ] Double Click Drag; Sticky Left Button X-Axis / Y-Axis
 - [ ] Change Movement to Scroll (8 variações: sticky, invertido, travar eixo, ação sem movimento)
 - [ ] Scroll Window Up/Down/Left/Right
@@ -96,7 +97,8 @@ Globais:
 - [ ] Repeat: cancelar quando outro botão/chord é apertado (#816, #822) e não gerar repetições extras com cliques rápidos (#814). Hoje o `RepeatStart` só para no `RepeatStop` ou ao iniciar outro.
 - [ ] Deadlock entre a thread de repeat e a do hook (#820): o repeat trava `out`, o handler trava `eng` e depois `out`. Revisar a ordem dos locks e testar sob carga.
 - [ ] Rolagem de alta resolução (smooth scroll) mapeada para ação (#717): testar com mouse real
-- [ ] Button Held: cancelar se mover o mouse (#734); atrasos acumulados em sequências com espera (#809)
+- [x] Button Held: cancelar se mover o mouse (#734)
+- [ ] Atrasos acumulados em sequências com espera (#809)
 - [ ] Salvar a config quando a pasta foi apagada (#808): criar o diretório; importar TOML inválido sem travar (#712)
 - [ ] Atalhos de mídia/volume com repetição e passos configuráveis (#754)
 

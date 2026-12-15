@@ -13,6 +13,12 @@ struct Shared { eng: Mutex<Engine>, out: Mutex<VirtualDevice>, repeat: Mutex<Opt
 const REPEAT_MS: u64 = 50; // shortcut: intervalo fixo, expor na config se precisar
 const TAP_MS: u64 = 3;     // o XMBC segura a tecla ~3 ms entre descer e subir (medido); no mesmo lote, alguns jogos perdem a tecla
 
+/// Relógio único do motor (ms desde a 1ª chamada).
+fn now_ms() -> u64 {
+    static T0: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    T0.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
+}
+
 /// Tap com pausa entre descer e subir. Esvazia `pending` antes para manter a ordem dos eventos.
 fn emit_tap(sh: &Shared, pending: &mut Vec<InputEvent>, keys: &[KeyCode]) {
     let mut out = sh.out.lock().unwrap();
@@ -92,7 +98,7 @@ fn handle_device(mut dev: Device, sh: Arc<Shared>) {
             if t == EventType::SYNCHRONIZATION { continue; }
             if t == EventType::KEY && v != 2 {
                 if let Some(b) = from_code(KeyCode(c)) {
-                    let outs = sh.eng.lock().unwrap().handle(b, v == 1);
+                    let outs = { let mut e = sh.eng.lock().unwrap(); let mut o = e.tick(now_ms()); o.extend(e.handle(b, v == 1)); o }; // tick antes: o Held mede o tempo exato
                     o.extend(to_events(&sh, outs, Some(ev)));
                     continue;
                 }
@@ -148,9 +154,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Relógio do motor (chord: "soltar após N ms"). shortcut: poll de 20 ms, erro de até 20 ms no tempo.
     let s3 = sh.clone();
-    let t0 = std::time::Instant::now();
     thread::spawn(move || loop {
-        let outs = s3.eng.lock().unwrap().tick(t0.elapsed().as_millis() as u64);
+        let outs = s3.eng.lock().unwrap().tick(now_ms());
         if !outs.is_empty() {
             let ev = to_events(&s3, outs, None);
             if !ev.is_empty() { let _ = s3.out.lock().unwrap().emit(&ev); }

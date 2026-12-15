@@ -37,14 +37,48 @@ pub struct ChordCfg {
     pub block: bool,
     /// Depois de N ms segurado, roda o default e o chord morre. 0 = desligado.
     pub unblock_after_ms: u32,
-    /// Ao mover o mouse (>= `CHORD_MOVE_PX`), roda o default e o chord morre.
+    /// Ao mover o mouse (>= `MOVE_PX`), roda o default e o chord morre.
     pub unblock_on_move: bool,
 }
 impl Default for ChordCfg {
     fn default() -> Self { Self { map: HashMap::new(), default: Box::new(Action::None), block: true, unblock_after_ms: 750, unblock_on_move: true } }
 }
 /// shortcut: soma |dx|+|dy| desde o aperto; o XMBC guarda 5 px no XML mas não medi a métrica exata. Ajustar se o gesto pesar.
-pub const CHORD_MOVE_PX: u32 = 5;
+pub const MOVE_PX: u32 = 5;
+
+/// Uma ação do Button Held: depois de segurar `ms`. Em ordem crescente (o motor ordena). Passo desligado = não listar.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HeldStep { pub ms: u32, pub action: Action }
+/// O que fazer ao mover o mouse antes da última ação começar: nada, a ação normal, ou já a última ação.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub enum HeldAbort { #[default] Off, Normal, Last }
+/// Button Held (ações por tempo). Comportamento medido no XMBC 2.20.5 (docs/xmbc-observed-behaviour.md).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HeldCfg {
+    /// Soltou antes do 1º passo. `None` = o clique original.
+    pub normal: Box<Action>,
+    pub steps: Vec<HeldStep>,
+    /// A última ação começa ao atingir o tempo e só termina ao soltar; com `false` termina logo depois de começar.
+    pub wait_release: bool,
+    pub abort: HeldAbort,
+}
+impl Default for HeldCfg {
+    fn default() -> Self { Self { normal: Box::new(Action::None), steps: vec![], wait_release: true, abort: HeldAbort::Off } }
+}
+struct HeldState { cfg: HeldCfg, t0: u64, moved: u32, done: bool, running: Option<Action> }
+
+/// Junta KeyDown+KeyUp da mesma tecla em Tap, para o backend segurar a tecla por TAP_MS.
+fn merge_taps(o: Vec<Out>) -> Vec<Out> {
+    let mut r: Vec<Out> = vec![];
+    for x in o {
+        if matches!((&x, r.last()), (Out::KeyUp(k), Some(Out::KeyDown(d))) if k == d) {
+            r.pop();
+            if let Out::KeyUp(k) = x { r.push(Out::Tap(k)); }
+        } else { r.push(x); }
+    }
+    r
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Action {
@@ -53,6 +87,7 @@ pub enum Action {
     Disabled,
     Keys { keys: String, #[serde(default)] timing: KeyTiming },   // ex.: "ctrl+c"
     Chord(ChordCfg),            // enquanto este botão está preso, outro botão usa `map`
+    Held(HeldCfg),              // "Button Held": ação diferente conforme quanto tempo o botão ficou preso
     Hold(Button),               // "Button Held": espelha o botão (desce/sobe junto)
     Click(Button),              // clique completo (Left/Right/Middle/X1/X2)
     DoubleClick(Button),
@@ -145,35 +180,65 @@ pub struct Engine {
     cycle: f32,
     cycle_i: usize,
     chord: Option<ChordState>,
+    held: HashMap<Button, HeldState>,
     now: u64,                         // ms, atualizado por `tick`
 }
 
 impl Engine {
     pub fn new(cfg: Config) -> Self {
-        Self { cfg, layer: 1, window: WindowInfo::default(), latched: HashMap::new(), sticky: HashSet::new(), slow: None, cycle: 1.0, cycle_i: 0, chord: None, now: 0 }
+        Self { cfg, layer: 1, window: WindowInfo::default(), latched: HashMap::new(), sticky: HashSet::new(), slow: None, cycle: 1.0, cycle_i: 0, chord: None, held: HashMap::new(), now: 0 }
     }
     pub fn set_window(&mut self, w: WindowInfo) { self.window = w; }
     /// Fator a aplicar no movimento do cursor.
     pub fn speed(&self) -> f32 { self.slow.unwrap_or(self.cycle) }
 
-    /// Relógio em ms. O backend chama a cada ~20 ms; dispara o "soltar após N ms" do chord.
+    /// Relógio em ms. O backend chama a cada ~20 ms e antes de cada botão; dispara chord "soltar após N ms" e a última ação do Held.
     pub fn tick(&mut self, now: u64) -> Vec<Out> {
         self.now = now;
-        match &self.chord {
+        let mut o = match &self.chord {
             Some(c) if c.cfg.block && !c.fired && !c.used && c.cfg.unblock_after_ms > 0 && now.saturating_sub(c.t0) >= c.cfg.unblock_after_ms as u64 => self.fire_chord_default(),
             _ => vec![],
+        };
+        let due: Vec<Button> = self.held.iter().filter(|(_, h)| !h.done && h.cfg.steps.last().is_some_and(|s| now.saturating_sub(h.t0) >= s.ms as u64)).map(|(b, _)| *b).collect();
+        for b in due {
+            let h = self.held.get_mut(&b).unwrap();
+            h.done = true;
+            let (a, wait) = (h.cfg.steps.last().unwrap().action.clone(), h.cfg.wait_release);
+            if wait { h.running = Some(a.clone()); o.extend(self.start(&a, b)); } else { o.extend(self.tap(&a, b)); }
         }
+        o
     }
-    /// Movimento do mouse (|dx|+|dy|). Dispara o "soltar ao mover" do chord.
+    /// Movimento do mouse (|dx|+|dy|). Dispara o "soltar ao mover" do chord e o abort do Held.
     pub fn moved(&mut self, px: u32) -> Vec<Out> {
-        match &mut self.chord {
+        let mut o = match &mut self.chord {
             Some(c) if c.cfg.block && !c.fired && !c.used && c.cfg.unblock_on_move => {
                 c.moved += px;
-                if c.moved >= CHORD_MOVE_PX { return self.fire_chord_default(); }
-                vec![]
+                if c.moved >= MOVE_PX { self.fire_chord_default() } else { vec![] }
             }
             _ => vec![],
+        };
+        let bs: Vec<Button> = self.held.iter().filter(|(_, h)| !h.done && h.cfg.abort != HeldAbort::Off).map(|(b, _)| *b).collect();
+        for b in bs {
+            let h = self.held.get_mut(&b).unwrap();
+            h.moved += px;
+            if h.moved < MOVE_PX { continue; }
+            h.done = true;
+            let a = match (h.cfg.abort, h.cfg.steps.last()) { (HeldAbort::Last, Some(s)) => s.action.clone(), _ => (*h.cfg.normal).clone() };
+            h.running = Some(a.clone());
+            o.extend(self.start(&a, b));
         }
+        o
+    }
+    /// Começa a ação; `None` = o próprio botão desce.
+    fn start(&mut self, a: &Action, b: Button) -> Vec<Out> { if *a == Action::None { vec![Out::Btn(b, true)] } else { self.press(a, b) } }
+    fn stop(&mut self, a: &Action, b: Button) -> Vec<Out> { if *a == Action::None { vec![Out::Btn(b, false)] } else { self.release(a, b) } }
+    fn tap(&mut self, a: &Action, b: Button) -> Vec<Out> { let mut o = self.start(a, b); o.extend(self.stop(a, b)); merge_taps(o) }
+    fn end_held(&mut self, b: Button, h: HeldState) -> Vec<Out> {
+        if let Some(a) = &h.running { return self.stop(a, b); }
+        if h.done { return vec![]; } // a última ação já rodou inteira
+        let el = self.now.saturating_sub(h.t0);
+        let a = h.cfg.steps.iter().rev().find(|s| s.ms as u64 <= el).map(|s| s.action.clone()).unwrap_or_else(|| (*h.cfg.normal).clone());
+        self.tap(&a, b)
     }
     /// Roda o default do chord agora (pressionar) e marca como disparado; o soltar do botão libera.
     fn fire_chord_default(&mut self) -> Vec<Out> {
@@ -208,6 +273,7 @@ impl Engine {
     /// Evento de botão (roda: chame down=true e depois down=false).
     pub fn handle(&mut self, b: Button, down: bool) -> Vec<Out> {
         if !down {
+            if let Some(h) = self.held.remove(&b) { self.latched.remove(&b); return self.end_held(b, h); }
             if self.chord.as_ref().is_some_and(|c| c.b == b) { self.latched.remove(&b); return self.end_chord(); }
             return match self.latched.remove(&b) { Some(a) => self.release(&a, b), None => vec![Out::Pass] };
         }
@@ -222,6 +288,13 @@ impl Engine {
             }
         }
         let a = self.lookup(b);
+        if let Action::Held(cfg) = &a {
+            let mut cfg = cfg.clone();
+            cfg.steps.sort_by_key(|s| s.ms);
+            self.held.insert(b, HeldState { cfg, t0: self.now, moved: 0, done: false, running: None });
+            self.latched.insert(b, a);
+            return vec![];
+        }
         if let Action::Chord(cfg) = &a {
             let block = cfg.block;
             self.chord = Some(ChordState { b, cfg: cfg.clone(), t0: self.now, moved: 0, used: false, fired: false });
@@ -239,7 +312,7 @@ impl Engine {
         use Action::*;
         match a {
             None => vec![Out::Pass],
-            Inherit | Disabled | Chord(_) => vec![],
+            Inherit | Disabled | Chord(_) | Held(_) => vec![],
             Click(t) => vec![Out::Btn(*t, true), Out::Btn(*t, false)],
             DoubleClick(t) => vec![Out::Btn(*t, true), Out::Btn(*t, false), Out::Btn(*t, true), Out::Btn(*t, false)],
             Hold(t) => vec![Out::Btn(*t, true)],
@@ -457,6 +530,78 @@ Middle = "PrevLayer"
         let c = Config::from_toml("[default]\nname=\"D\"\n[[default.layers]]\nX1 = { Chord = { block = false, default = { Keys = { keys = \"b\" } } } }\n").unwrap();
         let Action::Chord(c) = &c.default.layers[0][&X1] else { panic!() };
         assert!(!c.block && c.unblock_after_ms == 750 && c.unblock_on_move);   // o que não foi escrito usa o padrão
+    }
+
+    /// Held: normal=n, 500=a, 1000=b, 1500=c (During, como na medição). `f` ajusta as opções.
+    fn held(f: impl FnOnce(&mut HeldCfg)) -> Action {
+        let k = |s: &str| keys(s, KeyTiming::During);
+        let mut c = HeldCfg { normal: Box::new(k("n")), steps: vec![HeldStep { ms: 500, action: k("a") }, HeldStep { ms: 1000, action: k("b") }, HeldStep { ms: 1500, action: k("c") }], ..Default::default() };
+        f(&mut c); Action::Held(c)
+    }
+    fn tap(k: &str) -> Vec<Out> { vec![Out::Tap(k.into())] }
+    /// Segura X1 por `ms` e devolve o que saiu ao soltar (depois de tudo que o `tick` já disparou).
+    fn held_for(e: &mut Engine, ms: u64) -> (Vec<Out>, Vec<Out>) {
+        e.tick(0); e.handle(X1, true);
+        let during = e.tick(ms);
+        e.tick(ms); (during, e.handle(X1, false))
+    }
+
+    #[test]
+    fn held_picks_action_by_time_and_runs_it_on_release_as_tap() {
+        for (ms, k) in [(100, "n"), (300, "n"), (700, "a"), (1200, "b")] {
+            let mut e = one(held(|_| {}));
+            assert_eq!(held_for(&mut e, ms), (vec![], tap(k)), "{ms} ms");
+        }
+    }
+
+    #[test]
+    fn held_last_action_starts_at_its_time_and_ends_on_release() {
+        let mut e = one(held(|_| {}));
+        e.tick(0); e.handle(X1, true);
+        assert_eq!(e.tick(1499), vec![]);
+        assert_eq!(e.tick(1500), vec![Out::KeyDown("c".into())]);
+        assert_eq!(e.tick(1700), vec![]);                       // só uma vez
+        assert_eq!(e.handle(X1, false), vec![Out::KeyUp("c".into())]);
+    }
+
+    #[test]
+    fn held_without_wait_release_ends_right_after_starting() {
+        let mut e = one(held(|c| c.wait_release = false));
+        assert_eq!(held_for(&mut e, 1800), (tap("c"), vec![]));
+    }
+
+    #[test]
+    fn held_abort_on_move() {
+        for (abort, k) in [(HeldAbort::Normal, "n"), (HeldAbort::Last, "c")] {
+            let mut e = one(held(|c| c.abort = abort));
+            e.tick(0); e.handle(X1, true); e.tick(200);
+            assert_eq!(e.moved(3), vec![], "abaixo de 5 px não aborta");
+            assert_eq!(e.moved(3), vec![Out::KeyDown(k.into())]);
+            assert_eq!(e.tick(2000), vec![], "a última ação não roda depois do abort");
+            assert_eq!(e.handle(X1, false), vec![Out::KeyUp(k.into())]);
+        }
+        let mut e = one(held(|c| c.abort = HeldAbort::Normal));      // mover depois da última começar não muda nada
+        e.tick(0); e.handle(X1, true); e.tick(1500);
+        assert_eq!(e.moved(50), vec![]);
+        assert_eq!(e.handle(X1, false), vec![Out::KeyUp("c".into())]);
+        let mut e = one(held(|_| {}));                                // abort desligado: mover não faz nada
+        e.tick(0); e.handle(X1, true);
+        assert_eq!(e.moved(50), vec![]);
+    }
+
+    #[test]
+    fn held_skips_unlisted_steps_and_none_normal_replays_click() {
+        let mut e = one(held(|c| { c.steps.remove(1); }));           // 500 e 1500; sem 1000
+        assert_eq!(held_for(&mut e, 1200), (vec![], tap("a")));
+        let mut e = one(Action::Held(HeldCfg::default()));
+        assert_eq!(held_for(&mut e, 50), (vec![], vec![Out::Btn(X1, true), Out::Btn(X1, false)]));
+    }
+
+    #[test]
+    fn held_toml() {
+        let c = Config::from_toml("[default]\nname=\"D\"\n[[default.layers]]\nX1 = { Held = { abort = \"Last\", normal = { Keys = { keys = \"n\" } }, steps = [{ ms = 500, action = { Keys = { keys = \"a\" } } }] } }\n").unwrap();
+        let Action::Held(h) = &c.default.layers[0][&X1] else { panic!() };
+        assert!(h.wait_release && h.abort == HeldAbort::Last && h.steps.len() == 1);
     }
 
     #[test]

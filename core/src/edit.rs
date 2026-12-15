@@ -23,7 +23,7 @@ pub fn next_kind(a: &Action) -> Action {
         None => Inherit, Inherit => Disabled, Disabled => Click(Left), Click(_) => DoubleClick(Left), DoubleClick(_) => Hold(Left),
         Hold(_) => StickyHold(Left), StickyHold(_) => Keys { keys: String::new(), timing: KeyTiming::default() },
         // shortcut: Chord criado vazio, sub-mapa só editável no TOML
-        Keys { .. } => Chord(ChordCfg::default()), Chord(_) => Scroll { dx: 0, dy: -1 },
+        Keys { .. } => Chord(ChordCfg::default()), Chord(_) => Held(HeldCfg::default()), Held(_) => Scroll { dx: 0, dy: -1 },
         // shortcut: Scroll fixo em dy=-1, ajustar dx/dy direto no TOML
         Scroll { .. } => Slow { factor: FACTORS[0], sticky: false }, Slow { .. } => CycleSpeed(CYCLES[0].to_vec()),
         CycleSpeed(_) => Media(MEDIA[0]), Media(_) => Window(WINOPS[0]), Window(_) => Layer(1),
@@ -98,7 +98,7 @@ mod tests {
     fn kinds_cycle_and_slow() {
         let (mut a, mut n) = (Action::None, 0);
         loop { a = next_kind(&a); n += 1; if a == Action::None { break; } assert!(n < 30); }
-        assert_eq!(n, 18); // todas as variantes, de volta a None
+        assert_eq!(n, 19); // todas as variantes, de volta a None
         assert_eq!(next_param(&Action::Slow { factor: 0.5, sticky: true }), Action::Slow { factor: 0.25, sticky: true });
     }
 

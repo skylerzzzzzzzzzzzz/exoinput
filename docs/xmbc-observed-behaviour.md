@@ -44,3 +44,21 @@ Não medido: a distância exata do "mover" (o XML guarda `UnblockMPixels="5"`, o
   `<chords Description BlockUntilEstablished UnblockAfterDelay UnblockDelay UnblockMovement UnblockMPixels="5">` com um elemento por botão (`Left`, `Right`, `Middle`, `XLeft`, `XRight`, `TiltLeft`, `TiltRight`, `WheelUp`, `WheelDown`); o elemento com o **nome do próprio botão do chord** é a ação "Default (No Chord)".
 - Armadilha da automação: mudar um dropdown da janela por teclado (PostMessage) altera só o texto, o XMBC não grava o valor. Para testar, escrever o XML direto.
 
+
+## Button Held (ações por tempo)
+
+Medido com `tools/blackbox/exp_held.py` (X1; normal=`n`, 500 ms=`a`, 1000 ms=`b`, 1500 ms=`c`, todas "During"; 5 variantes de opções).
+Janela: "Button Held Time Dependent Actions" (dropdown "Button Held"). Até 3 passos "Held for N ms", cada um com a sua ação, mais a ação **Normal Click**.
+
+- Soltou antes do 1º passo (100 e 300 ms): a ação Normal roda **ao soltar**, como tap de ~3 ms (mesmo em modo During).
+- Soltou entre passos (700 ms → `a`; 1200 ms → `b`): a ação do último passo atingido roda **ao soltar**, como tap de ~3 ms.
+- Soltou depois do **último passo habilitado** (1800 ms): essa ação **começa ao atingir o tempo** (medido 1494–1514 ms para 1500) e, com "Wait until the physical button is released before releasing the last timed action" ligado, só **termina ao soltar**. Desligado: termina ~3 ms depois de começar.
+- Passo desligado (1000 ms sem a caixa): é ignorado; segurar 1200 ms dá o passo de 500 ms.
+- Mover o mouse (20 px), sem nenhum "Abort": não muda nada.
+- "Abort and revert to the normal click action when the mouse moves": mover antes da última ação começar roda a ação **Normal já**, que desce na hora e sobe ao soltar (a de 500 ms deixa de valer). Mover depois da última ter começado: nada muda.
+- "Abort and revert to the last held action when the mouse moves": igual, mas roda a **última ação** (a do 3º passo, mesmo sem ter chegado nos 1500 ms).
+- Fronteira: segurar "1000 ms" na sonda deu a ação de 500 ms, não a de 1000. O XMBC conta o tempo alguns ms depois do que eu mando (o timer dele parece ter ~15 ms de resolução). Meu motor decide por `>=` no relógio dele, então no exato limite pode divergir.
+
+XML: `action="133"` com `<timedclicks ReleaseOnUp AbortOnMove AbortOnMove2 AbortPixels="5" Time0="0" Enable0 Time1..3 Enable1..3>` e filhos `Press0` (normal) a `Press3`; cada `PressN` é uma ação comum. `AbortOnMove` = "normal click", `AbortOnMove2` = "last held" (deduzido do comportamento).
+
+Não medido: a distância exata do abort (usei 5 px somados), ações que não são teclas nos passos, 3 passos com tempos fora de ordem, Held junto com camadas.

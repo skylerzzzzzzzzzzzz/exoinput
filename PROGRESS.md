@@ -43,9 +43,11 @@
 - [ ] Renomear perfil existente
 
 ## GUI (egui)
-- [x] Compila e abre no Plasma Wayland (Arch): perfis, camadas 1–5, tabela de botões, Salvar/Carregar, engrenagem de configurações
-- [~] Tema Material 3 claro/escuro (código existe, falta ver nos screenshots)
-- [ ] Parâmetros por ação (timing das teclas, fator do slow) e seletor de app: conferir na tela
+- [x] Compila e abre no Plasma Wayland e no Hyprland (Arch): perfis, camadas 1–5, tabela de botões, Salvar/Carregar, engrenagem de configurações
+- [x] Tema Material 3 claro e escuro, com contraste corrigido (teste WCAG ≥ 4.5:1) e conferido em screenshots
+- [x] Parâmetros por ação visíveis na tela: texto das teclas + 9 modos, fator/sticky do Slow, camada, mídia, dx/dy, alvo do clique
+- [ ] Testar na GUI: seletor de app, Adicionar/Excluir perfil, Salvar/Carregar (só olhei, não cliquei)
+- [ ] Popup do dropdown de ações: conferir contraste depois da correção
 
 ## Fora de escopo
 - macOS: removido a pedido.

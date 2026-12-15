@@ -26,10 +26,12 @@ fn visuals(r: &Roles, dark: bool) -> egui::Visuals {
     w.noninteractive.fg_stroke.color = on_surface;
     for s in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] { s.corner_radius = rad; }
     w.noninteractive.corner_radius = rad;
-    w.inactive.weak_bg_fill = primary; w.inactive.bg_fill = primary; w.inactive.fg_stroke.color = on_primary;
-    w.hovered.weak_bg_fill = primary.gamma_multiply(0.85); w.hovered.bg_fill = w.hovered.weak_bg_fill; w.hovered.fg_stroke.color = on_primary;
-    w.active.weak_bg_fill = primary.gamma_multiply(0.7); w.active.bg_fill = w.active.weak_bg_fill; w.active.fg_stroke.color = on_primary;
-    w.open.weak_bg_fill = primary; w.open.fg_stroke.color = on_primary;
+    // Botões "tonais" do M3: fundo = surface_container misturado com primary, texto on_surface.
+    // O egui usa fg_stroke de `inactive` também para texto solto (abas, menus, checkbox), então tem de contrastar com a superfície.
+    let tonal = |t: f32| c32(r.surface_container).lerp_to_gamma(primary, t);
+    for (s, t) in [(&mut w.inactive, 0.2), (&mut w.hovered, 0.28), (&mut w.active, 0.36), (&mut w.open, 0.2)] {
+        s.weak_bg_fill = tonal(t); s.bg_fill = s.weak_bg_fill; s.fg_stroke.color = on_surface;
+    }
     v
 }
 
@@ -239,13 +241,27 @@ fn main() -> eframe::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn lum(c: Color32) -> f32 {
+        let f = |x: u8| { let x = x as f32 / 255.0; if x <= 0.03928 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) } };
+        0.2126 * f(c.r()) + 0.7152 * f(c.g()) + 0.0722 * f(c.b())
+    }
+    fn contrast(a: Color32, b: Color32) -> f32 { let (x, y) = (lum(a), lum(b)); (x.max(y) + 0.05) / (x.min(y) + 0.05) }
+
     #[test]
     fn m3_visuals() {
-        let r = xmbc_core::theme::roles("#6750A4", true).unwrap();
-        let v = visuals(&r, true);
-        assert_eq!(v.panel_fill, c32(r.surface));
-        assert_eq!(v.widgets.inactive.weak_bg_fill, c32(r.primary));
-        assert_eq!(v.widgets.inactive.fg_stroke.color, c32(r.on_primary));
-        assert_eq!(v.window_corner_radius, egui::CornerRadius::same(12));
+        for dark in [true, false] {
+            let r = xmbc_core::theme::roles("#6750A4", dark).unwrap();
+            let v = visuals(&r, dark);
+            assert_eq!(v.panel_fill, c32(r.surface));
+            assert_eq!(v.window_corner_radius, egui::CornerRadius::same(12));
+            let w = &v.widgets;
+            // texto solto (abas, menus, checkbox) sobre a superfície e sobre a janela/popup; botões sobre o fundo tonal; selecionado sobre primary
+            assert!(contrast(w.inactive.fg_stroke.color, v.panel_fill) >= 4.5, "texto/superfície dark={dark}");
+            assert!(contrast(w.inactive.fg_stroke.color, v.window_fill) >= 4.5, "texto/popup dark={dark}");
+            for s in [&w.inactive, &w.hovered, &w.active, &w.open] {
+                assert!(contrast(s.fg_stroke.color, s.weak_bg_fill) >= 4.5, "botão dark={dark}");
+            }
+            assert!(contrast(v.selection.stroke.color, v.selection.bg_fill) >= 4.5, "selecionado dark={dark}");
+        }
     }
 }

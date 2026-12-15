@@ -22,7 +22,8 @@
 - [x] Captura evdev + saída uinput (X11 e Wayland)
 - [x] Teste ponta a ponta (`linux/tests/e2e.py`, 7/7 na VM Ubuntu e na VM Arch)
 - [x] Perfil por janela: GNOME Wayland (extensão, testado), com e sem app em foco
-- [~] Perfil por janela: X11 (`xdotool`), sway, Hyprland, KDE Wayland (`kdotool`)  <- VM Arch com KDE + Hyprland pronta, testando
+- [x] Perfil por janela: KDE Wayland (`kdotool`) e Hyprland (`hyprctl`), testados na VM Arch (e2e_focus 2/2 cada)
+- [~] Perfil por janela: X11 (`xdotool`) e sway (VM Arch não tem)
 - [~] Repeat e slow down com eventos reais (só testados no `core`)
 - [ ] Ações de janela via IPC do compositor (hoje são atalhos GNOME/KDE)
 - [ ] Intervalo do repeat configurável (fixo em 50 ms)

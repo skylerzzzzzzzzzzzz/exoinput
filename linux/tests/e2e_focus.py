@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """E2E de perfil por janela: com o app 'nautilus' em foco, X2 vira clique direito; fora dele, X2 é desativado.
 Requer sessão gráfica com a janela em foco (env XDG_RUNTIME_DIR/WAYLAND_DISPLAY). Uso: python3 e2e_focus.py <xmbc-bin>"""
-import subprocess, sys, time, tempfile, select
+import os, subprocess, sys, time, tempfile, select
+APP = os.environ.get("XMBC_APP", "nautilus")  # classe da janela e nome do processo a matar
 from evdev import UInput, InputDevice, ecodes as e, list_devices
 
 CFG = """
@@ -11,10 +12,10 @@ name = "Default"
 X2 = "Disabled"
 [[profiles]]
 name = "Editor"
-matcher = { class = "nautilus" }
+matcher = { class = "APP" }
 [[profiles.layers]]
 X2 = { Click = "Right" }
-"""
+""".replace("APP", APP)
 open(f := tempfile.mktemp(suffix=".toml"), "w").write(CFG)
 fake = UInput({e.EV_KEY: [e.BTN_LEFT, e.BTN_EXTRA], e.EV_REL: [e.REL_X, e.REL_Y]}, name="fake test mouse")
 time.sleep(0.5)
@@ -31,7 +32,7 @@ def x2():
 
 a = x2()
 print("PASS" if a == [(e.BTN_RIGHT, 1), (e.BTN_RIGHT, 0)] else "FAIL", "editor em foco ->", a)
-subprocess.run(["pkill", "nautilus"]); time.sleep(1.5)
+subprocess.run(["pkill", APP]); time.sleep(1.5)
 b = x2()
 print("PASS" if b == [] else "FAIL", "sem editor ->", b)
 d.terminate()

@@ -1,4 +1,5 @@
 //! Lógica pura de edição de config (sem UI): reutilizada pela TUI e por uma futura GUI.
+use crate::theme::Lang;
 use crate::*;
 use std::collections::HashMap;
 use Button::*;
@@ -45,13 +46,30 @@ pub fn next_param(a: &Action) -> Action {
     }
 }
 
-/// Texto curto para listas; o resto cai no Debug.
-pub fn describe(a: &Action) -> String {
+/// Nome da ação no idioma da interface (mesmos nomes do XMBC em inglês).
+pub fn label(a: &Action, l: Lang) -> &'static str {
+    use Action::*;
+    let (pt, en) = match a {
+        None => ("Sem mudança", "No Change"), Inherit => ("Igual ao perfil Default", "Same As Default Profile"), Disabled => ("Desativar", "Disable"),
+        Keys { .. } => ("Teclas simuladas", "Simulated Keys"), Chord(_) => ("Combinação de botões (Chording)", "Button Chording"),
+        Held(_) => ("Botão segurado (por tempo)", "Button Held"), Click(_) => ("Clique", "Click"), DoubleClick(_) => ("Clique duplo", "Double Click"),
+        DoubleClickDrag(_) => ("Clique duplo e arrastar", "Double Click Drag"), StickyHold(_) => ("Botão preso (arrastar)", "Sticky Button (click-drag)"),
+        Scroll { .. } => ("Roda / Tilt", "Wheel / Tilt"), Slow { .. } => ("Reduzir velocidade", "Slow Down"), CycleSpeed(_) => ("Alternar velocidade", "Cycle Speed"),
+        Media(_) => ("Mídia", "Media"), Window(_) => ("Operação de janela", "Window Operation"), Layer(_) => ("Ir para a camada", "Go To Layer"),
+        NextLayer => ("Próxima camada", "Next Layer"), PrevLayer => ("Camada anterior", "Previous Layer"), Run(_) => ("Executar", "Run"),
+    };
+    l.t(pt, en)
+}
+
+/// Texto curto para listas: nome + parâmetros (Chord/Held só contam as entradas, sem despejar a estrutura).
+pub fn describe(a: &Action, l: Lang) -> String {
+    let name = label(a, l);
     match a {
-        Action::None => "(sem mudança)".into(),
-        Action::Keys { keys, timing } => format!("Keys \"{keys}\" [{timing:?}]"),
-        Action::Run(c) => format!("Run \"{c}\""),
-        o => format!("{o:?}"),
+        Action::Keys { keys, timing } => format!("{name} \"{keys}\" [{timing:?}]"),
+        Action::Run(c) => format!("{name} \"{c}\""),
+        Action::Chord(c) => format!("{name} ({} {})", c.map.len(), l.t("entradas", "entries")),
+        Action::Held(h) => format!("{name} ({} {})", h.steps.len(), l.t("passos", "steps")),
+        o => { let d = format!("{o:?}"); d.find(['(', ' ']).map_or(name.to_string(), |i| format!("{name} {}", d[i..].trim())) }
     }
 }
 
@@ -95,6 +113,14 @@ pub fn set_matcher(p: &mut Profile, f: MatcherField, s: String) {
 mod tests {
     use super::*;
     #[test]
+    fn every_action_has_distinct_names_in_both_languages() {
+        let (mut a, mut pt, mut en) = (Action::None, vec![], vec![]);
+        loop { pt.push(label(&a, Lang::Pt)); en.push(label(&a, Lang::En)); a = next_kind(&a); if a == Action::None { break; } }
+        for l in [&pt, &en] { assert!(l.iter().all(|s| !s.is_empty())); assert_eq!(l.iter().collect::<std::collections::HashSet<_>>().len(), l.len()); }
+        assert_ne!(pt, en);
+    }
+
+    #[test]
     fn kinds_cycle_and_slow() {
         let (mut a, mut n) = (Action::None, 0);
         loop { a = next_kind(&a); n += 1; if a == Action::None { break; } assert!(n < 30); }
@@ -118,6 +144,10 @@ mod tests {
         assert_eq!(delete_profile(&mut c, s), 0);
         assert_eq!(delete_profile(&mut c, 0), 0);
         assert!(c.profiles.is_empty());
-        assert_eq!(describe(&Action::Run("ls".into())), "Run \"ls\"");
+        assert_eq!(describe(&Action::Run("ls".into()), Lang::En), "Run \"ls\"");
+        assert_eq!(describe(&Action::Run("ls".into()), Lang::Pt), "Executar \"ls\"");
+        assert_eq!(describe(&Action::Held(HeldCfg::default()), Lang::En), "Button Held (0 steps)"); // não despeja o Debug da estrutura
+        assert_eq!(describe(&Action::Click(Button::Left), Lang::Pt), "Clique (Left)");
+        assert_eq!(describe(&Action::Disabled, Lang::Pt), "Desativar");
     }
 }

@@ -4,7 +4,7 @@ use ratatui::{prelude::*, widgets::*};
 use xmbc_core::*;
 
 mod theme;
-use theme::UiConfig;
+use theme::{Lang, UiConfig};
 use xmbc_core::edit::{self, MatcherField, BTNS};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -14,6 +14,7 @@ pub struct App {
     cfg: Config,
     ui: UiConfig,
     settings: bool,
+    err: bool,
     sel: usize,   // 0 = default, i = profiles[i-1]
     layer: usize, // 0..5
     btn: usize,
@@ -25,17 +26,22 @@ pub struct App {
 
 impl App {
     fn new(cfg: Config, path: String) -> Self {
-        Self { cfg, ui: UiConfig::load(), settings: false, sel: 0, layer: 0, btn: 0, edit: Option::None, picker: Option::None, msg: String::new(), path }
+        Self { cfg, ui: UiConfig::load(), settings: false, err: false, sel: 0, layer: 0, btn: 0, edit: Option::None, picker: Option::None, msg: String::new(), path }
     }
     fn prof(&mut self) -> &mut Profile { edit::profile_mut(&mut self.cfg, self.sel) }
     fn action(&mut self) -> Action { edit::get_mapping(&mut self.cfg, self.sel, self.layer, BTNS[self.btn]) }
     fn set(&mut self, a: Action) { edit::set_mapping(&mut self.cfg, self.sel, self.layer, BTNS[self.btn], a) }
-    fn save_ui(&mut self) { if let Err(e) = self.ui.save() { self.msg = format!("erro ui.toml: {e}"); } }
+    /// Mensagem no rodapé; `err` a deixa vermelha (não depende do idioma do texto).
+    fn say(&mut self, r: Result<&str, String>) {
+        let l = self.ui.lang;
+        (self.msg, self.err) = match r { Ok(s) => (s.into(), false), Err(e) => (format!("{}: {e}", l.t("erro", "error")), true) };
+    }
+    fn save_ui(&mut self) { if let Err(e) = self.ui.save() { self.say(Err(format!("ui.toml: {e}"))); } }
     fn commit(&mut self, f: Field, s: String) {
         match f {
             Field::Name => self.prof().name = s,
             Field::Matcher(m) => edit::set_matcher(self.prof(), m, s),
-            Field::Seed => if theme::parse_hex(&s).is_some() { self.ui.seed = s; self.save_ui() } else { self.msg = "seed inválida (use #RRGGBB)".into() },
+            Field::Seed => if theme::parse_hex(&s).is_some() { self.ui.seed = s; self.save_ui() } else { self.msg = self.ui.lang.t("seed inválida (use #RRGGBB)", "invalid seed (use #RRGGBB)").into(); self.err = true },
             Field::Value => match self.action() {
                 Action::Keys { timing, .. } => self.set(Action::Keys { keys: s, timing }),
                 Action::Run(_) => self.set(Action::Run(s)),
@@ -70,6 +76,7 @@ impl App {
             }
             return false;
         }
+        if k == KeyCode::Char('i') { self.ui.lang = self.ui.lang.other(); self.save_ui(); return false; } // idioma, em qualquer tela
         if self.settings {
             match k {
                 KeyCode::Char('t') => { self.ui.theme = if self.ui.theme == theme::ThemeKind::Default { theme::ThemeKind::Material3 } else { theme::ThemeKind::Default }; self.save_ui() }
@@ -94,7 +101,7 @@ impl App {
             KeyCode::Char('v') => { let a = edit::next_param(&self.action()); self.set(a) }
             KeyCode::Enter => match self.action() { Action::Keys { keys: s, .. } | Action::Run(s) => self.edit = Some((Field::Value, s)), _ => {} },
             KeyCode::Char('x') => if let Action::Slow { factor, sticky } = self.action() { self.set(Action::Slow { factor, sticky: !sticky }) },
-            KeyCode::Char('a') => { self.sel = edit::add_profile(&mut self.cfg); self.edit = Some((Field::Name, "novo".into())); }
+            KeyCode::Char('a') => { self.sel = edit::add_profile(&mut self.cfg); self.edit = Some((Field::Name, self.ui.lang.t("novo", "new").into())); }
             KeyCode::Char('d') => self.sel = edit::delete_profile(&mut self.cfg, self.sel),
             KeyCode::Char('p') if self.sel > 0 => {
                 let apps: Vec<String> = running_gui_apps().into_iter().map(|w| w.process).collect();
@@ -104,10 +111,9 @@ impl App {
             KeyCode::Char('l') if self.sel > 0 => self.open_matcher(MatcherField::Class),
             KeyCode::Char('w') => {
                 // erros de escrita viram mensagem; nunca derrubam a TUI com edições não salvas
-                self.msg = match toml::to_string_pretty(&self.cfg).map_err(|e| e.to_string())
-                    .and_then(|t| std::fs::write(&self.path, t).map_err(|e| e.to_string())) {
-                    Ok(_) => "salvo".into(), Err(e) => format!("erro: {e}"),
-                };
+                let r = toml::to_string_pretty(&self.cfg).map_err(|e| e.to_string()).and_then(|t| std::fs::write(&self.path, t).map_err(|e| e.to_string()));
+                let l = self.ui.lang;
+                self.say(r.map(|_| l.t("salvo", "saved")));
             }
             _ => {}
         }
@@ -120,23 +126,26 @@ fn draw(f: &mut Frame, app: &mut App) {
     f.render_widget(Block::new().style(st.base), f.area());
     let bordered = |t: String| Block::bordered().title(t).border_style(st.border).style(st.base);
     let [top, body, foot] = Layout::vertical([Constraint::Length(5), Constraint::Min(11), Constraint::Length(3)]).areas(f.area());
+    let l = app.ui.lang;
     let help = match (&app.edit, &app.picker, app.settings) {
-        (Some((fl, b)), _, _) => format!("editando {fl:?}: {b}_  (Enter ok, Esc cancela)"),
-        (_, Some(_), _) => "↑↓ escolher  Enter usa  m/Esc digitar manualmente".into(),
-        (_, _, true) => format!("t tema  d claro/escuro  e seed  s/Esc volta  q sair  {}", app.msg),
-        _ => format!("←→ perfil  1-5 camada  ↑↓ botão  c tipo  v param  x sticky(Slow)  Enter texto  a/d perfil  p/t/l matcher  w salvar  s config  q sair  {}", app.msg),
+        (Some((fl, b)), _, _) => format!("{} {fl:?}: {b}_  {}", l.t("editando", "editing"), l.t("(Enter ok, Esc cancela)", "(Enter ok, Esc cancels)")),
+        (_, Some(_), _) => l.t("↑↓ escolher  Enter usa  m/Esc digitar manualmente", "↑↓ choose  Enter uses  m/Esc type it manually").into(),
+        (_, _, true) => format!("{}  {}", l.t("t tema  d claro/escuro  e seed  i idioma  s/Esc volta  q sair", "t theme  d light/dark  e seed  i language  s/Esc back  q quit"), app.msg),
+        _ => format!("{}  {}", l.t("←→ perfil  1-5 camada  ↑↓ botão  c tipo  v param  x sticky(Slow)  Enter texto  a/d perfil  p/t/l matcher  w salvar  s config  i idioma  q sair",
+            "←→ profile  1-5 layer  ↑↓ button  c type  v param  x sticky(Slow)  Enter text  a/d profile  p/t/l matcher  w save  s settings  i language  q quit"), app.msg),
     };
-    let hs = if app.msg.starts_with("erro") || app.msg.contains("inválida") { st.error } else { st.base };
+    let hs = if app.err { st.error } else { st.base };
     f.render_widget(Paragraph::new(help).style(hs).block(bordered(String::new())), foot);
     if app.settings {
         let u = &app.ui;
-        f.render_widget(Paragraph::new(format!("tema: {:?}\nescuro: {}\nseed: {}\n(aproximação HSL do Material 3, não o HCT completo)", u.theme, u.dark, u.seed))
-            .block(bordered("Configurações".into())), top.union(body));
+        f.render_widget(Paragraph::new(format!("{}: {:?}\n{}: {}\nseed: {}\n{}: {}\n{}", l.t("tema", "theme"), u.theme, l.t("escuro", "dark"), u.dark, u.seed,
+            l.t("idioma", "language"), if l == Lang::Pt { "PT" } else { "EN" }, l.t("(aproximação HSL do Material 3, não o HCT completo)", "(HSL approximation of Material 3, not the full HCT)")))
+            .block(bordered(l.t("Configurações", "Settings").into())), top.union(body));
         return;
     }
-    if let Some((l, i)) = &app.picker {
-        let rows: Vec<ListItem> = l.iter().enumerate().map(|(n, s)| ListItem::new(s.clone()).style(if n == *i { st.selected } else { st.base })).collect();
-        f.render_widget(List::new(rows).block(bordered("Apps gráficos em execução".into())), top.union(body));
+    if let Some((list, i)) = &app.picker {
+        let rows: Vec<ListItem> = list.iter().enumerate().map(|(n, s)| ListItem::new(s.clone()).style(if n == *i { st.selected } else { st.base })).collect();
+        f.render_widget(List::new(rows).block(bordered(l.t("Apps gráficos em execução", "Running graphical apps").into())), top.union(body));
         return;
     }
     let names: Vec<String> = std::iter::once(&app.cfg.default).chain(&app.cfg.profiles).enumerate()
@@ -144,13 +153,13 @@ fn draw(f: &mut Frame, app: &mut App) {
     let (sel, layer) = (app.sel, app.layer);
     let m = app.prof().matcher.clone();
     let d = |o: &Option<String>| o.clone().unwrap_or("-".into());
-    f.render_widget(Paragraph::new(format!("{}\nmatcher: process={} title={} class={}  | camada {}", names.join(" "), d(&m.process), d(&m.title), d(&m.class), layer + 1))
-        .block(bordered(format!("Perfis (sel {sel})"))), top);
+    f.render_widget(Paragraph::new(format!("{}\nmatcher: process={} title={} class={}  | {} {}", names.join(" "), d(&m.process), d(&m.title), d(&m.class), l.t("camada", "layer"), layer + 1))
+        .block(bordered(format!("{} (sel {sel})", l.t("Perfis", "Profiles")))), top);
     let rows: Vec<ListItem> = (0..9).map(|i| {
         let a = app.prof().layers[layer].get(&BTNS[i]).cloned().unwrap_or(Action::None);
-        ListItem::new(format!("{:?} => {}", BTNS[i], edit::describe(&a))).style(if i == app.btn { st.selected } else { st.base })
+        ListItem::new(format!("{:?} => {}", BTNS[i], edit::describe(&a, l))).style(if i == app.btn { st.selected } else { st.base })
     }).collect();
-    f.render_widget(List::new(rows).block(bordered("Botões".into())), body);
+    f.render_widget(List::new(rows).block(bordered(l.t("Botões", "Buttons").into())), body);
 }
 
 fn main() -> std::io::Result<()> {
@@ -177,7 +186,7 @@ fn main() -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn app() -> App { let mut a = App::new(Config::default(), "x".into()); a.ui = UiConfig::default(); a }
+    fn app() -> App { let mut a = App::new(Config::default(), "x".into()); a.ui = UiConfig { lang: Lang::Pt, ..UiConfig::default() }; a }
 
     #[test]
     fn edit_flow() {

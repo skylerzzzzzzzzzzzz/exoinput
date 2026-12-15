@@ -115,3 +115,4 @@ Globais:
 - [x] Ações de mouse conferidas contra o XMBC (direto e dentro do Held): `Click` agora **espelha o botão** (antes eu fazia descer+subir ao pressionar, o que quebrava arrastar), `DoubleClickDrag` novo, Sticky desliga ao **soltar**, rolagem **repete a cada 28 ms**. `Hold` removido (era igual ao Click). `e2e_mouse_actions.py` 8/8
 - [ ] Tilt e "Scroll Window" no XMBC: sem efeito visível no hook; descobrir o que fazem
 - [ ] Transcrever os nomes das 115 ações do dropdown (códigos em `tools/blackbox/actions_map.json`) e comparar com as minhas
+- [x] Botão de idioma **PT | EN** na GUI (canto do topo) e tecla `i` na TUI; vale na hora e fica no `ui.toml` (`lang`). Padrão = idioma do sistema (`LANG` começando com `pt`), senão inglês. Nomes das ações traduzidos e compartilhados (`edit::label`); `ui.toml` antigo sem `lang` continua válido (testado). Conferido na GUI (Hyprland) e na TUI (pty). Daemon, `README` e docs continuam só em português

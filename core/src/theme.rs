@@ -5,9 +5,23 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "lowercase")]
 pub enum ThemeKind { Default, Material3 }
 
+/// Idioma da interface (GUI e TUI). Padrão: o do sistema (`LC_ALL`/`LC_MESSAGES`/`LANG` começando com "pt"), senão inglês.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Lang { Pt, En }
+impl Lang {
+    pub fn detect() -> Self {
+        let v = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|k| std::env::var(k).ok().filter(|s| !s.is_empty())).unwrap_or_default();
+        if v.to_lowercase().starts_with("pt") { Lang::Pt } else { Lang::En }
+    }
+    pub fn other(self) -> Self { if self == Lang::Pt { Lang::En } else { Lang::Pt } }
+    /// Escolhe o texto no idioma atual: `l.t("salvar", "save")`.
+    pub fn t<'a>(self, pt: &'a str, en: &'a str) -> &'a str { if self == Lang::Pt { pt } else { en } }
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-pub struct UiConfig { pub theme: ThemeKind, pub dark: bool, pub seed: String }
-impl Default for UiConfig { fn default() -> Self { Self { theme: ThemeKind::Default, dark: true, seed: "#6750A4".into() } } }
+pub struct UiConfig { pub theme: ThemeKind, pub dark: bool, pub seed: String, #[serde(default = "Lang::detect")] pub lang: Lang }
+impl Default for UiConfig { fn default() -> Self { Self { theme: ThemeKind::Default, dark: true, seed: "#6750A4".into(), lang: Lang::detect() } } }
 
 impl UiConfig {
     pub fn path() -> Option<std::path::PathBuf> {
@@ -67,6 +81,22 @@ pub fn roles(seed: &str, dark: bool) -> Option<Roles> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn lang_switch_persists_and_old_ui_toml_still_loads() {
+        // ui.toml de antes do botão de idioma (sem `lang`) continua válido
+        let old: UiConfig = toml::from_str("theme = \"material3\"
+dark = false
+seed = \"#112233\"
+").unwrap();
+        assert!(!old.dark && old.seed == "#112233");
+        let mut u = UiConfig { lang: Lang::Pt, ..old };
+        u.lang = u.lang.other();
+        let back: UiConfig = toml::from_str(&toml::to_string_pretty(&u).unwrap()).unwrap();
+        assert_eq!(back.lang, Lang::En);
+        assert_eq!((Lang::Pt.t("salvar", "save"), Lang::En.t("salvar", "save")), ("salvar", "save"));
+        assert_eq!(Lang::Pt.other().other(), Lang::Pt);
+    }
+
     #[test]
     fn hex_and_roles() {
         assert_eq!(parse_hex("#FF8000"), Some((255, 128, 0)));

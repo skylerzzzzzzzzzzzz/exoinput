@@ -1,0 +1,24 @@
+# Template do matugen para o xmbc. Gera ~/.config/xmbc/colors.toml, que o theme.toml importa:
+#   import = ["~/.config/xmbc/colors.toml"]
+# Os dois modos saem juntos, então o switch claro/escuro do xmbc continua funcionando.
+[colors.dark]
+primary = "{{colors.primary.dark.hex}}"
+on_primary = "{{colors.on_primary.dark.hex}}"
+surface = "{{colors.surface.dark.hex}}"
+on_surface = "{{colors.on_surface.dark.hex}}"
+surface_container = "{{colors.surface_container.dark.hex}}"
+outline = "{{colors.outline.dark.hex}}"
+error = "{{colors.error.dark.hex}}"
+on_surface_variant = "{{colors.on_surface_variant.dark.hex}}"
+highlight = "{{colors.tertiary.dark.hex}}"
+
+[colors.light]
+primary = "{{colors.primary.light.hex}}"
+on_primary = "{{colors.on_primary.light.hex}}"
+surface = "{{colors.surface.light.hex}}"
+on_surface = "{{colors.on_surface.light.hex}}"
+surface_container = "{{colors.surface_container.light.hex}}"
+outline = "{{colors.outline.light.hex}}"
+error = "{{colors.error.light.hex}}"
+on_surface_variant = "{{colors.on_surface_variant.light.hex}}"
+highlight = "{{colors.tertiary.light.hex}}"

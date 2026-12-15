@@ -1,0 +1,16 @@
+# Roadmap
+
+O que está feito, parcial ou pendente item a item fica em [`PROGRESS.md`](PROGRESS.md). Aqui só a direção.
+
+## Em andamento: visual e "ver o que está acontecendo"
+- **Clique ao vivo**: o botão que você aperta acende na GUI e na TUI (o daemon publica os eventos num socket local, só botões do mouse, nunca teclas).
+- **Cores**: troca claro/escuro na barra do topo; cores do wallpaper pelo **matugen**; `theme.toml` no estilo do Alacritty (`import`, recarrega ao salvar) para cores, fonte, opacidade e tamanho da sidebar.
+- **Sidebar de perfis** mais larga e completa (ativar/desativar, copiar, mover, perfil ativo agora).
+- **TUI com o mesmo layout da GUI**, também configurável pelo `theme.toml`.
+- **Transparência** (feita) e **blur** (documentado em `docs/look.md`; o app só pede transparência e o compositor borra; ainda não testado). Detalhes e o que está testado: `PROGRESS.md`.
+
+## Depois
+- Macros do XMBC (`{CTRL}`, `{WAIT}`, `{HOLD}`…) e atrasos acumulados.
+- Editar Chording e Button Held (linha do tempo dos passos) na GUI e na TUI.
+- Ações que faltam: arrastar para mover/redimensionar janela, travar eixo, Change Movement to Scroll, camadas extras.
+- Opções por perfil: inverter rolagem, velocidade, vários processos, regex, importar/exportar.

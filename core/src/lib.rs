@@ -6,6 +6,8 @@ use std::collections::{HashMap, HashSet};
 pub mod apps;
 pub mod edit;
 pub mod theme;
+pub mod look;
+pub mod live;
 pub use apps::running_gui_apps;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord)]
@@ -150,7 +152,10 @@ pub struct Profile {
     pub name: String,
     #[serde(default)] pub matcher: Matcher,
     #[serde(default)] pub layers: Vec<HashMap<Button, Action>>,
+    /// Perfil desligado não casa com nenhuma janela (o Default não pode ser desligado).
+    #[serde(default, skip_serializing_if = "is_false")] pub disabled: bool,
 }
+fn is_false(b: &bool) -> bool { !*b }
 
 /// Que janela escolhe o perfil. O XMBC original usa a janela sob o cursor; foco é o padrão aqui porque
 /// nem todo compositor Wayland diz qual janela está sob o cursor (hoje: X11 e Hyprland; os outros caem em foco).
@@ -169,7 +174,7 @@ impl Config {
     pub fn from_toml(s: &str) -> Result<Self, toml::de::Error> { toml::from_str(s) }
     /// Primeiro perfil que casa; senão o default.
     pub fn profile_for(&self, w: &WindowInfo) -> &Profile {
-        self.profiles.iter().find(|p| p.matcher.matches(w)).unwrap_or(&self.default)
+        self.profiles.iter().find(|p| !p.disabled && p.matcher.matches(w)).unwrap_or(&self.default)
     }
 }
 
@@ -194,6 +199,10 @@ impl Engine {
         Self { cfg, layer: 1, window: WindowInfo::default(), latched: HashMap::new(), sticky: HashSet::new(), slow: None, cycle: 1.0, cycle_i: 0, chord: None, held: HashMap::new(), now: 0 }
     }
     pub fn set_window(&mut self, w: WindowInfo) { self.window = w; }
+    /// Nome do perfil que vale agora (para a UI mostrar).
+    pub fn profile_name(&self) -> &str { &self.cfg.profile_for(&self.window).name }
+    /// O que o botão faria agora (com `Inherit` resolvido); só para exibir.
+    pub fn action_for(&self, b: Button) -> Action { self.lookup(b) }
     /// Fator a aplicar no movimento do cursor.
     pub fn speed(&self) -> f32 { self.slow.unwrap_or(self.cycle) }
 
@@ -623,6 +632,20 @@ Middle = "PrevLayer"
         assert_eq!(held_for(&mut e, 1200), (vec![], tap("a")));
         let mut e = one(Action::Held(HeldCfg::default()));
         assert_eq!(held_for(&mut e, 50), (vec![], vec![Out::Btn(X1, true), Out::Btn(X1, false)]));
+    }
+
+    #[test]
+    fn disabled_profile_is_skipped_and_stays_off_the_toml_when_enabled() {
+        let mut c = Config::from_toml(CFG).unwrap();
+        assert_eq!(c.profile_for(&w("firefox")).name, "Firefox");
+        c.profiles[0].disabled = true;
+        assert_eq!(c.profile_for(&w("firefox")).name, "Default");
+        assert!(toml::to_string(&c).unwrap().contains("disabled = true"));
+        c.profiles[0].disabled = false;
+        assert!(!toml::to_string(&c).unwrap().contains("disabled"));
+        let mut e = Engine::new(c);
+        e.set_window(w("firefox"));
+        assert_eq!((e.profile_name(), e.action_for(X2)), ("Firefox", Action::Click(Middle))); // X2 = Inherit -> Default
     }
 
     #[test]

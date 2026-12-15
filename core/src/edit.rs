@@ -96,6 +96,35 @@ pub fn add_profile(cfg: &mut Config) -> usize {
     cfg.profiles.len()
 }
 
+/// Resumo curto do que o perfil casa, para a sidebar (`firefox`, `class: Steam`, ou "todos os apps").
+pub fn matcher_summary(m: &Matcher, is_default: bool, l: Lang) -> String {
+    let parts: Vec<String> = [(&m.process, ""), (&m.class, "class: "), (&m.title, "title: ")].iter()
+        .filter_map(|(v, k)| v.as_ref().filter(|s| !s.is_empty()).map(|s| format!("{k}{s}"))).collect();
+    match (parts.is_empty(), is_default) {
+        (false, _) => parts.join(" · "),
+        (true, true) => l.t("todos os apps", "all apps").into(),
+        (true, false) => l.t("sem filtro", "no filter").into(),
+    }
+}
+
+/// Duplica o perfil (o default também: vira um perfil novo sem matcher). Retorna o sel da cópia.
+pub fn copy_profile(cfg: &mut Config, sel: usize) -> usize {
+    let mut p = profile_mut(cfg, sel).clone();
+    p.name = format!("{} 2", p.name);
+    if sel == 0 { p.disabled = false; }
+    cfg.profiles.push(p);
+    cfg.profiles.len()
+}
+
+/// Sobe/desce na lista (o 1º perfil que casa vence, então a ordem importa). Retorna o novo sel.
+pub fn move_profile(cfg: &mut Config, sel: usize, up: bool) -> usize {
+    if sel == 0 { return 0; }
+    let to = if up { sel - 1 } else { sel + 1 };
+    if to == 0 || to > cfg.profiles.len() { return sel; }
+    cfg.profiles.swap(sel - 1, to - 1);
+    to
+}
+
 /// Retorna o novo sel; o default (0) não é removível.
 pub fn delete_profile(cfg: &mut Config, sel: usize) -> usize {
     if sel == 0 { return 0; }
@@ -112,6 +141,28 @@ pub fn set_matcher(p: &mut Profile, f: MatcherField, s: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn matcher_summary_text() {
+        let m = |p: Option<&str>, c: Option<&str>| Matcher { process: p.map(Into::into), class: c.map(Into::into), title: None };
+        assert_eq!(matcher_summary(&m(Some("firefox"), None), false, Lang::En), "firefox");
+        assert_eq!(matcher_summary(&m(Some("steam"), Some("Steam")), false, Lang::En), "steam · class: Steam");
+        assert_eq!(matcher_summary(&m(None, None), true, Lang::Pt), "todos os apps");
+        assert_eq!(matcher_summary(&m(Some(""), None), false, Lang::En), "no filter");
+    }
+
+    #[test]
+    fn copy_and_move_profiles() {
+        let mut c = Config::default();
+        for n in ["a", "b", "c"] { let s = add_profile(&mut c); c.profiles[s - 1].name = n.into(); }
+        let names = |c: &Config| c.profiles.iter().map(|p| p.name.clone()).collect::<Vec<_>>().join(",");
+        assert_eq!(move_profile(&mut c, 3, true), 2); assert_eq!(names(&c), "a,c,b");
+        assert_eq!(move_profile(&mut c, 1, true), 1);          // já é o primeiro
+        assert_eq!(move_profile(&mut c, 3, false), 3);         // já é o último
+        assert_eq!(move_profile(&mut c, 0, false), 0);         // o default não anda
+        let s = copy_profile(&mut c, 2); assert_eq!((s, c.profiles[s - 1].name.as_str()), (4, "c 2"));
+        let s = copy_profile(&mut c, 0); assert_eq!((s, c.profiles[s - 1].name.as_str()), (5, "novo 2".replace("novo", &c.default.name).as_str()));
+    }
+
     #[test]
     fn every_action_has_distinct_names_in_both_languages() {
         let (mut a, mut pt, mut en) = (Action::None, vec![], vec![]);

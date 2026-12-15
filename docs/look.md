@@ -1,0 +1,61 @@
+# Visual: `theme.toml`, matugen, transparência e blur
+
+O visual do xmbc (GUI e TUI) é configurado num arquivo escrito por você, no estilo do `alacritty.toml`:
+`~/.config/xmbc/theme.toml` (ou `$XDG_CONFIG_HOME/xmbc/theme.toml`). O app **nunca** sobrescreve esse arquivo.
+O que o app grava sozinho (tema, claro/escuro, idioma) fica em `ui.toml`.
+O arquivo recarrega sozinho quando você salva; se você errar uma chave, aparece um ⚠ na barra do topo e o visual anterior continua.
+
+## Exemplo completo
+
+```toml
+import = ["~/.config/xmbc/colors.toml"]   # até 5 níveis; o arquivo principal vence os importados
+
+[colors]                 # vale nos dois modos; papéis Material 3
+highlight = "#ffb86c"    # cor do botão apertado (padrão: o terciário do tema)
+
+[colors.dark]            # só no modo escuro
+surface = "#1b1b24"
+
+[colors.light]           # só no modo claro
+surface = "#fbf8ff"
+
+[matugen]                # só usado quando o tema do app é "Matugen"
+wallpaper = "auto"       # "auto" (GNOME, swww, KDE) ou um caminho de imagem
+scheme = "scheme-tonal-spot"
+prefer = "saturation"    # o matugen exige uma preferência quando não há terminal
+contrast = 0.0
+
+[font]
+family = "Inter"         # nome do fontconfig; vazio = a sans-serif do sistema
+size = 15.0
+
+[window]
+opacity = 0.85           # 0.2 a 1.0; menos que 1 deixa a janela translúcida
+sidebar_width = 280      # px (a GUI); também dá para arrastar a borda
+radius = 12
+
+[tui]
+sidebar_width = 30       # colunas
+border = "rounded"       # plain | rounded | double | thick
+```
+
+Papéis de cor: `primary on_primary surface on_surface surface_container outline error on_surface_variant highlight`.
+Cor tem de ser `#RRGGBB`. Chave desconhecida ou cor inválida vira aviso, não quebra o app.
+
+## Cores do wallpaper (matugen)
+
+Em ⚙ Configurações, escolha o tema **Matugen**. O app roda `matugen image <wallpaper> --prefer saturation --json hex`
+em segundo plano e usa as duas paletas (escura e clara) da mesma chamada, então o switch claro/escuro continua funcionando.
+Requer o `matugen` instalado. O wallpaper é achado no GNOME (`gsettings`), no swww e no KDE; fora disso, defina `[matugen] wallpaper`.
+
+Se você já roda o matugen a cada troca de wallpaper, use o template pronto em `packaging/matugen/`
+(`xmbc-colors.toml` + o trecho de `config.toml`): ele gera `~/.config/xmbc/colors.toml`, que o `theme.toml` importa.
+
+## Transparência e blur
+
+- **Transparência**: `opacity < 1` deixa os painéis da GUI translúcidos. Na **TUI** o fundo deixa de ser pintado, então vale a transparência do **seu terminal**.
+- **Blur**: o app só pede janela transparente (o eframe não expõe o blur). Quem borra é o compositor. A janela tem `app_id = "xmbc"`.
+  - **Hyprland**: `windowrule = blur on, match:class ^xmbc$` (sintaxe nova) ou `windowrulev2 = blur, class:^(xmbc)$` (antiga); e `decoration.blur.enabled = true`.
+  - **KDE**: Configurações do Sistema → Regras de janela → classe `xmbc` → *Desfoque do fundo*.
+  - **TUI**: o blur é do terminal (kitty `background_blur`, Alacritty `window.blur`, ou a regra do compositor).
+  - Estas regras **não foram testadas por nós**: veja o `PROGRESS.md`.

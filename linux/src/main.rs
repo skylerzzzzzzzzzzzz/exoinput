@@ -1,4 +1,5 @@
 //! Daemon: captura mouses via evdev (EVIOCGRAB), reemite via uinput. Funciona em X11 e Wayland.
+mod hub;
 mod watcher;
 use evdev::{uinput::VirtualDevice, AttributeSet, Device, EventType, InputEvent, KeyCode, RelativeAxisCode};
 use std::collections::HashSet;
@@ -6,9 +7,17 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::{thread, time::Duration};
+use xmbc_core::edit::describe;
+use xmbc_core::live::Live;
+use xmbc_core::theme::Lang;
 use xmbc_core::*;
 
-struct Shared { eng: Mutex<Engine>, out: Mutex<VirtualDevice>, repeat: Mutex<Option<Arc<AtomicBool>>> }
+struct Shared { eng: Mutex<Engine>, out: Mutex<VirtualDevice>, repeat: Mutex<Option<Arc<AtomicBool>>>, hub: Arc<hub::Hub> }
+
+/// Avisa as UIs do botão apertado/solto e do que ele faz agora. Só botões do mouse; nada se ninguém ouve.
+fn announce(sh: &Shared, e: &Engine, b: Button, down: bool) {
+    if sh.hub.active() { sh.hub.send(&Live::Btn { b: format!("{b:?}"), down, action: describe(&e.action_for(b), Lang::En) }); }
+}
 
 const REPEAT_MS: u64 = 50; // shortcut: intervalo fixo, expor na config se precisar
 const SCROLL_REPEAT_MS: u64 = 28; // medido no XMBC: rolagem repete a cada ~28 ms enquanto o botão está preso
@@ -110,7 +119,7 @@ fn handle_device(mut dev: Device, sh: Arc<Shared>) {
             if t == EventType::SYNCHRONIZATION { continue; }
             if t == EventType::KEY && v != 2 {
                 if let Some(b) = from_code(KeyCode(c)) {
-                    let outs = { let mut e = sh.eng.lock().unwrap(); let mut o = e.tick(now_ms()); o.extend(e.handle(b, v == 1)); o }; // tick antes: o Held mede o tempo exato
+                    let outs = { let mut e = sh.eng.lock().unwrap(); let mut o = e.tick(now_ms()); announce(&sh, &e, b, v == 1); o.extend(e.handle(b, v == 1)); o }; // tick antes: o Held mede o tempo exato
                     o.extend(to_events(&sh, outs, Some(ev)));
                     continue;
                 }
@@ -120,6 +129,7 @@ fn handle_device(mut dev: Device, sh: Arc<Shared>) {
                 let b = match (c == RelativeAxisCode::REL_WHEEL.0, v > 0) { (true, true) => Button::WheelUp, (true, false) => Button::WheelDown,
                     (false, true) => Button::WheelRight, (false, false) => Button::WheelLeft };
                 let mut eng = sh.eng.lock().unwrap();
+                announce(&sh, &eng, b, true); announce(&sh, &eng, b, false); // a UI segura o brilho por um instante
                 let (press, release) = (eng.handle(b, true), eng.handle(b, false)); // roda não tem "soltar"
                 drop(eng);
                 if press != [Out::Pass] { wheel_mapped = true; o.extend(to_events(&sh, [press, release].concat(), None)); continue; }
@@ -154,14 +164,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut rels = AttributeSet::<RelativeAxisCode>::new();
     [0, 1, 6, 8, 11, 12].iter().for_each(|c| rels.insert(RelativeAxisCode(*c)));
     let out = VirtualDevice::builder()?.name("xmbc virtual mouse").with_keys(&keys)?.with_relative_axes(&rels)?.build()?;
-    let sh = Arc::new(Shared { eng: Mutex::new(Engine::new(cfg)), out: Mutex::new(out), repeat: Mutex::new(None) });
+    let sh = Arc::new(Shared { eng: Mutex::new(Engine::new(cfg)), out: Mutex::new(out), repeat: Mutex::new(None), hub: hub::Hub::start() });
 
     let s2 = sh.clone();
     let by = sh.eng.lock().unwrap().cfg.profile_by;
     thread::spawn(move || loop {
         let w = if by == ProfileBy::Cursor { watcher::at_cursor() } else { watcher::focused() };
         // sem janela em foco (ou foco ilegível) = perfil Default; manter o da janela anterior deixava o perfil de um app já fechado valendo
-        s2.eng.lock().unwrap().set_window(w.unwrap_or_default());
+        { let mut e = s2.eng.lock().unwrap(); e.set_window(w.unwrap_or_default()); s2.hub.set_profile(e.profile_name()); }
         thread::sleep(Duration::from_millis(150));
     });
 

@@ -116,3 +116,18 @@ Globais:
 - [ ] Tilt e "Scroll Window" no XMBC: sem efeito visível no hook; descobrir o que fazem
 - [ ] Transcrever os nomes das 115 ações do dropdown (códigos em `tools/blackbox/actions_map.json`) e comparar com as minhas
 - [x] Botão de idioma **PT | EN** na GUI (canto do topo) e tecla `i` na TUI; vale na hora e fica no `ui.toml` (`lang`). Padrão = idioma do sistema (`LANG` começando com `pt`), senão inglês. Nomes das ações traduzidos e compartilhados (`edit::label`); `ui.toml` antigo sem `lang` continua válido (testado). Conferido na GUI (Hyprland) e na TUI (pty). Daemon, `README` e docs continuam só em português
+
+## Visual e clique ao vivo (pedido do usuário; ver ROADMAP.md)
+Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/testado de ponta a ponta**.
+- [x] Daemon publica `B <botão> <1|0> <ação>` e `P <perfil>` num socket Unix 0600 (`$XDG_RUNTIME_DIR/xmbc.sock`, só botões do mouse). `linux/tests/e2e_live.py` 14/14: formato, perfil ao conectar, roda, botão desativado, nenhuma tecla vaza, cliente que não lê é derrubado sem perder nenhum dos 14000 eventos do mouse, reconexão sobre socket velho (kill -9)
+- [x] Clique ao vivo na **TUI**: a linha do botão acende enquanto apertado e some em ~350 ms (visto num kitty no Hyprland com o daemon e um mouse virtual; teste de contraste do texto aceso)
+- [~] Clique ao vivo na **GUI** (linha tingida + barra lateral; contraste do texto testado; **não vi na tela**)
+- [x] Switch claro/escuro na TUI (tecla `m`); [~] na GUI (barra do topo; não vi na tela)
+- [x] `theme.toml` estilo Alacritty (`core/src/look.rs`, 17 testes): `import`, recarga ao salvar, erro de digitação vira aviso, edição quebrada mantém o visual anterior; `[colors]` (+`.dark`/`.light`), `[matugen]`, `[font]`, `[window]`, `[tui]`
+- [x] **matugen**: paleta clara+escura de uma só chamada, testado com o matugen real (imagem -> papéis) e o template de `packaging/matugen/` gera um arquivo que o `theme.toml` importa com os mesmos valores. [~] Detecção do wallpaper (GNOME/swww/KDE): só o parser tem teste; não rodei em sessão real GNOME/swww/KDE
+- [x] Sidebar da TUI: ligar/desligar perfil (espaço), resumo do matcher, ● do perfil ativo, copiar (`y`), ordem (`[` `]`), largura pelo `theme.toml`; [~] mesma sidebar na GUI (largura 260 px por padrão e arrastável; não vi na tela)
+- [x] TUI com o layout da GUI (sidebar + abas de camada + tabela), 9 testes, vista em tela real
+- [~] Fonte da GUI: fonte do sistema pelo `fc-match` (+ tamanho no `theme.toml`); não comparei visualmente com a fonte antiga
+- [x] Transparência na TUI (depende do terminal; vista com `background_opacity`); [~] na GUI (`opacity` + janela transparente; não vi)
+- [ ] **Blur**: só documentado em `docs/look.md`. O eframe não expõe o blur; depende de regra do compositor, que não testei
+- [ ] Importar/exportar perfil individual pela sidebar (precisa de diálogo de arquivo)

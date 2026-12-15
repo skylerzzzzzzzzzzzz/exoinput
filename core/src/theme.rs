@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum ThemeKind { Default, Material3 }
+pub enum ThemeKind { Default, Material3, Matugen }
 
 /// Idioma da interface (GUI e TUI). Padrão: o do sistema (`LC_ALL`/`LC_MESSAGES`/`LANG` começando com "pt"), senão inglês.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
@@ -37,13 +37,28 @@ impl UiConfig {
         std::fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
         std::fs::write(p, toml::to_string_pretty(self).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
     }
-    pub fn roles(&self) -> Option<Roles> { (self.theme == ThemeKind::Material3).then(|| roles(&self.seed, self.dark)).flatten() }
 }
 
 pub type Rgb = (u8, u8, u8);
 /// Papéis M3 usados pelas UIs.
-#[derive(Debug, PartialEq)]
-pub struct Roles { pub primary: Rgb, pub on_primary: Rgb, pub surface: Rgb, pub on_surface: Rgb, pub surface_container: Rgb, pub outline: Rgb, pub error: Rgb }
+#[derive(Debug, Clone, PartialEq)]
+pub struct Roles { pub primary: Rgb, pub on_primary: Rgb, pub surface: Rgb, pub on_surface: Rgb, pub surface_container: Rgb, pub outline: Rgb, pub error: Rgb,
+    /// texto secundário (rótulos, subtítulos)
+    pub on_surface_variant: Rgb,
+    /// cor do botão do mouse que está apertado (no matugen = `tertiary`)
+    pub highlight: Rgb }
+
+impl Roles {
+    /// Sobrescreve um papel pelo nome do `theme.toml`; false se o nome não existe.
+    pub fn set(&mut self, name: &str, c: Rgb) -> bool {
+        let f = match name {
+            "primary" => &mut self.primary, "on_primary" => &mut self.on_primary, "surface" => &mut self.surface, "on_surface" => &mut self.on_surface,
+            "surface_container" => &mut self.surface_container, "outline" => &mut self.outline, "error" => &mut self.error,
+            "on_surface_variant" => &mut self.on_surface_variant, "highlight" => &mut self.highlight, _ => return false,
+        };
+        *f = c; true
+    }
+}
 
 pub fn parse_hex(s: &str) -> Option<Rgb> {
     let h = s.strip_prefix('#')?;
@@ -75,7 +90,8 @@ pub fn roles(seed: &str, dark: bool) -> Option<Roles> {
     let t = |tone: f32, sat: f32, hue: f32| hsl(hue, sat, tone / 100.0);
     let (p, op, sf, osf, sc, ol, er) = if dark { (80.0, 20.0, 6.0, 90.0, 12.0, 60.0, 80.0) } else { (40.0, 100.0, 98.0, 10.0, 94.0, 50.0, 40.0) };
     Some(Roles { primary: t(p, s, h), on_primary: t(op, s, h), surface: t(sf, 0.1, h), on_surface: t(osf, 0.1, h),
-        surface_container: t(sc, 0.1, h), outline: t(ol, 0.08, h), error: t(er, 0.75, 0.0) })
+        surface_container: t(sc, 0.1, h), outline: t(ol, 0.08, h), error: t(er, 0.75, 0.0),
+        on_surface_variant: t(if dark { 80.0 } else { 30.0 }, 0.08, h), highlight: t(if dark { 75.0 } else { 45.0 }, (s * 0.8).clamp(0.35, 0.8), (h + 60.0) % 360.0) })
 }
 
 #[cfg(test)]

@@ -1,25 +1,35 @@
 //! Editor GUI (egui) do config TOML. Uso: xmbc-gui [config.toml] (padrão ~/.config/xmbc/config.toml)
+//! Visual: `~/.config/xmbc/theme.toml` (recarrega sozinho; ver docs/look.md). Clique ao vivo: socket do daemon.
 use eframe::egui::{self, Color32};
 use std::fmt::Debug;
 use std::mem::discriminant as disc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 use xmbc_core::edit::{self, MatcherField, BTNS, MEDIA, TIMINGS, WINOPS};
+use xmbc_core::live::{Client, Live, Pulses};
+use xmbc_core::look::{self, Appearance};
 use xmbc_core::theme::{parse_hex, Lang, Roles, ThemeKind, UiConfig};
 use xmbc_core::*;
 
 fn c32((r, g, b): (u8, u8, u8)) -> Color32 { Color32::from_rgb(r, g, b) }
 
-/// Papéis M3 -> Visuals do egui: botões preenchidos com primary, cantos de 12px.
-fn visuals(r: &Roles, dark: bool) -> egui::Visuals {
+/// Cor do botão apertado quando não há papéis M3 (tema Default).
+const DEFAULT_HIGHLIGHT: Color32 = Color32::from_rgb(0xff, 0xb8, 0x6c);
+/// Quanto da cor de destaque tinge a linha (o texto continua legível: testado abaixo).
+const ROW_TINT: f32 = 0.28;
+
+/// Papéis M3 -> Visuals do egui: botões tonais, cantos arredondados; `opacity` < 1 deixa os painéis translúcidos.
+fn visuals(r: &Roles, dark: bool, radius: u8, opacity: f32) -> egui::Visuals {
     let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
     let (primary, on_primary, on_surface, outline) = (c32(r.primary), c32(r.on_primary), c32(r.on_surface), c32(r.outline));
-    v.panel_fill = c32(r.surface);
+    v.panel_fill = c32(r.surface).gamma_multiply(opacity);
     v.window_fill = c32(r.surface_container);
     v.extreme_bg_color = c32(r.surface_container);
     v.faint_bg_color = c32(r.surface_container);
     v.error_fg_color = c32(r.error);
     v.selection.bg_fill = primary;
     v.selection.stroke.color = on_primary;
-    let rad = egui::CornerRadius::same(12);
+    let rad = egui::CornerRadius::same(radius);
     v.window_corner_radius = rad;
     let w = &mut v.widgets;
     w.noninteractive.bg_stroke.color = outline;
@@ -33,6 +43,38 @@ fn visuals(r: &Roles, dark: bool) -> egui::Visuals {
         s.weak_bg_fill = tonal(t); s.bg_fill = s.weak_bg_fill; s.fg_stroke.color = on_surface;
     }
     v
+}
+
+/// Tema Default (sem papéis M3): o do egui, mas com texto de contraste decente (o cinza padrão é fraco demais).
+fn plain_visuals(dark: bool, radius: u8, opacity: f32) -> egui::Visuals {
+    let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+    v.widgets.noninteractive.fg_stroke.color = Color32::from_gray(if dark { 215 } else { 30 });
+    v.panel_fill = v.panel_fill.gamma_multiply(opacity);
+    v.window_corner_radius = egui::CornerRadius::same(radius);
+    v
+}
+
+/// Fonte do sistema pelo fontconfig (`fc-match`); None = fica com a do egui. shortcut: sem fontconfig não há fonte própria.
+fn system_font(family: &str) -> Option<(Vec<u8>, u32)> {
+    let q = if family.is_empty() { "sans-serif" } else { family };
+    let o = std::process::Command::new("fc-match").args(["-f", "%{file}|%{index}", q]).output().ok()?;
+    let s = String::from_utf8_lossy(&o.stdout).into_owned();
+    let (file, idx) = s.rsplit_once('|')?;
+    Some((std::fs::read(file).ok()?, idx.trim().parse().unwrap_or(0)))
+}
+
+fn apply_font(ctx: &egui::Context, family: &str, size: f32) {
+    let mut fd = egui::FontDefinitions::default();
+    if let Some((bytes, index)) = system_font(family) {
+        let mut data = egui::FontData::from_owned(bytes);
+        data.index = index;
+        fd.font_data.insert("sys".into(), Arc::new(data));
+        fd.families.entry(egui::FontFamily::Proportional).or_default().insert(0, "sys".into()); // os símbolos continuam caindo nas fontes do egui
+    }
+    ctx.set_fonts(fd);
+    ctx.global_style_mut(|s| for (ts, f) in s.text_styles.iter_mut() {
+        f.size = match ts { egui::TextStyle::Heading => size * 1.35, egui::TextStyle::Small => size * 0.82, _ => size };
+    });
 }
 
 fn pick<T: PartialEq + Copy + Debug>(ui: &mut egui::Ui, id: impl std::hash::Hash + Debug, cur: &mut T, list: &[T]) {
@@ -70,7 +112,8 @@ struct App {
     cfg: Config,
     path: String,
     ui: UiConfig,
-    applied: Option<UiConfig>,
+    ap: Appearance,
+    font_key: Option<(String, u32)>,
     seed_buf: String,
     settings: bool,
     err: bool,
@@ -80,15 +123,36 @@ struct App {
     apps: Vec<WindowInfo>,
     kinds: Vec<Action>,
     msg: String,
+    live: Client,
+    pulses: Pulses,
+    live_profile: String,
 }
 
 impl App {
-    fn new(cfg: Config, path: String) -> Self {
+    fn new(cfg: Config, path: String, ctx: &egui::Context) -> Self {
         let ui = UiConfig::load();
         // todos os tipos de Action com valores padrão, percorrendo o ciclo da lógica compartilhada
         let mut kinds = vec![Action::None];
         loop { let k = edit::next_kind(kinds.last().unwrap()); if k == Action::None { break; } kinds.push(k); }
-        Self { cfg, path, seed_buf: ui.seed.clone(), ui, applied: Option::None, settings: false, err: false, sel: 0, layer: 0, picker: Option::None, apps: vec![], kinds, msg: String::new() }
+        let wake = ctx.clone();
+        Self { cfg, path, seed_buf: ui.seed.clone(), ui, ap: Appearance::new(), font_key: None, settings: false, err: false, sel: 0, layer: 0, picker: Option::None,
+            apps: vec![], kinds, msg: String::new(), live: Client::start(move || wake.request_repaint()), pulses: Pulses::default(), live_profile: String::new() }
+    }
+
+    /// Cor do botão apertado.
+    fn accent(&self) -> Color32 { self.ap.roles.as_ref().map_or(DEFAULT_HIGHLIGHT, |r| c32(r.highlight)) }
+
+    fn apply_look(&mut self, ctx: &egui::Context) {
+        let l = &self.ap.look;
+        let key = (l.font.family.clone(), l.font.size.to_bits());
+        if self.font_key.as_ref() != Some(&key) { apply_font(ctx, &key.0, l.font.size); self.font_key = Some(key); }
+        let v = match &self.ap.roles {
+            Some(r) => visuals(r, self.ui.dark, l.window.radius, l.window.opacity),
+            None => plain_visuals(self.ui.dark, l.window.radius, l.window.opacity),
+        };
+        let theme = if self.ui.dark { egui::Theme::Dark } else { egui::Theme::Light };
+        ctx.set_theme(theme);
+        ctx.set_visuals_of(theme, v);
     }
 
     /// Mensagem na barra do topo; `err` a deixa vermelha (não depende do idioma do texto).
@@ -149,34 +213,97 @@ impl App {
                 ui.label(l.t("Tema", "Theme"));
                 ui.selectable_value(&mut self.ui.theme, ThemeKind::Default, "Default");
                 ui.selectable_value(&mut self.ui.theme, ThemeKind::Material3, "Material 3");
+                ui.selectable_value(&mut self.ui.theme, ThemeKind::Matugen, l.t("Matugen (wallpaper)", "Matugen (wallpaper)"));
             });
             ui.checkbox(&mut self.ui.dark, l.t("Escuro", "Dark"));
-            ui.horizontal(|ui| {
-                ui.label("Seed");
-                let mut rgb = parse_hex(&self.ui.seed).map(|(r, g, b)| [r, g, b]).unwrap_or([0x67, 0x50, 0xA4]);
-                if ui.color_edit_button_srgb(&mut rgb).changed() { self.seed_buf = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]); self.ui.seed = self.seed_buf.clone(); }
-                if ui.text_edit_singleline(&mut self.seed_buf).changed() && parse_hex(&self.seed_buf).is_some() { self.ui.seed = self.seed_buf.clone(); }
-            });
-            if parse_hex(&self.seed_buf).is_none() { ui.colored_label(ui.visuals().error_fg_color, l.t("seed inválida (use #RRGGBB)", "invalid seed (use #RRGGBB)")); }
-            ui.small(l.t("Aproximação HSL do Material 3, não o HCT completo.", "HSL approximation of Material 3, not the full HCT."));
+            if self.ui.theme == ThemeKind::Matugen {
+                match self.ap.source() {
+                    Some(p) => ui.small(format!("{}: {}", l.t("cores de", "colors from"), p.display())),
+                    None => ui.small(l.t("lendo o wallpaper…", "reading the wallpaper…")),
+                };
+            } else {
+                ui.horizontal(|ui| {
+                    ui.label("Seed");
+                    let mut rgb = parse_hex(&self.ui.seed).map(|(r, g, b)| [r, g, b]).unwrap_or([0x67, 0x50, 0xA4]);
+                    if ui.color_edit_button_srgb(&mut rgb).changed() { self.seed_buf = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]); self.ui.seed = self.seed_buf.clone(); }
+                    if ui.text_edit_singleline(&mut self.seed_buf).changed() && parse_hex(&self.seed_buf).is_some() { self.ui.seed = self.seed_buf.clone(); }
+                });
+                if parse_hex(&self.seed_buf).is_none() { ui.colored_label(ui.visuals().error_fg_color, l.t("seed inválida (use #RRGGBB)", "invalid seed (use #RRGGBB)")); }
+                ui.small(l.t("Aproximação HSL do Material 3, não o HCT completo. Use Matugen para o HCT de verdade.", "HSL approximation of Material 3, not the full HCT. Use Matugen for the real thing."));
+            }
+            for w in &self.ap.warnings { ui.colored_label(ui.visuals().error_fg_color, format!("⚠ {w}")); }
+            ui.separator();
+            ui.small(format!("{}: {}", l.t("estilo (cores, fonte, janela)", "style (colors, font, window)"), look::path().map_or("~/.config/xmbc/theme.toml".into(), |p| p.display().to_string())));
+            ui.small(l.t("O arquivo recarrega sozinho ao salvar.", "The file reloads by itself when saved."));
         });
         if self.ui != before { self.save_ui(); }
         self.settings = open;
     }
 
+    fn sidebar(&mut self, ui: &mut egui::Ui) {
+        let l = self.ui.lang;
+        let up = self.live.connected();
+        let hi = self.accent();
+        let dim = ui.visuals().widgets.noninteractive.fg_stroke.color.gamma_multiply(0.65);
+        ui.add_space(4.0);
+        ui.heading(l.t("Perfis", "Profiles"));
+        ui.add_space(4.0);
+        let rows: Vec<(String, String, bool)> = std::iter::once(&self.cfg.default).chain(&self.cfg.profiles).enumerate()
+            .map(|(i, p)| (p.name.clone(), edit::matcher_summary(&p.matcher, i == 0, l), p.disabled)).collect();
+        egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(ui.available_height() - 76.0).show(ui, |ui| {
+            for (i, (name, sub, off)) in rows.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    if i == 0 { ui.add_space(ui.spacing().interact_size.x * 0.0 + 22.0); } // alinha com as caixas dos outros
+                    else {
+                        let mut on = !*off;
+                        if ui.checkbox(&mut on, "").on_hover_text(l.t("Ligar/desligar este perfil", "Turn this profile on/off")).changed() { edit::profile_mut(&mut self.cfg, i).disabled = !on; }
+                    }
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            if up && self.live_profile == *name { ui.colored_label(hi, "●").on_hover_text(l.t("perfil ativo agora", "active right now")); }
+                            let t = egui::RichText::new(name);
+                            if ui.selectable_label(self.sel == i, if *off { t.strikethrough() } else { t }).clicked() { self.sel = i; }
+                        });
+                        ui.label(egui::RichText::new(sub).small().color(dim));
+                    });
+                });
+                ui.add_space(2.0);
+            }
+        });
+        ui.separator();
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(l.t("Adicionar", "Add")).clicked() { self.sel = edit::add_profile(&mut self.cfg); }
+            if ui.button(l.t("Copiar", "Copy")).clicked() { self.sel = edit::copy_profile(&mut self.cfg, self.sel); }
+            if ui.add_enabled(self.sel > 0, egui::Button::new(l.t("Excluir", "Delete"))).clicked() { self.sel = edit::delete_profile(&mut self.cfg, self.sel); }
+            let tip = l.t("O primeiro perfil da lista que casa com a janela vence", "The first profile in the list that matches the window wins");
+            if ui.add_enabled(self.sel > 1, egui::Button::new("▲")).on_hover_text(tip).clicked() { self.sel = edit::move_profile(&mut self.cfg, self.sel, true); }
+            if ui.add_enabled(self.sel > 0 && self.sel < self.cfg.profiles.len(), egui::Button::new("▼")).on_hover_text(tip).clicked() { self.sel = edit::move_profile(&mut self.cfg, self.sel, false); }
+        });
+    }
+
     fn buttons_table(&mut self, ui: &mut egui::Ui) {
         let l = self.ui.lang;
+        let (hi, now) = (self.accent(), Instant::now());
         egui::Grid::new("btns").striped(true).num_columns(3).spacing([12.0, 8.0]).show(ui, |ui| {
             for (i, b) in BTNS.iter().enumerate() {
-                ui.label(format!("{b:?}"));
+                let name = format!("{b:?}");
+                let lvl = self.pulses.level(&name, now);
+                let bg = ui.painter().add(egui::Shape::Noop); // fica atrás do texto; preenchido depois que sei o tamanho da linha
+                let first = ui.label(&name);
                 let cur = edit::get_mapping(&mut self.cfg, self.sel, self.layer, *b);
                 let mut next = cur.clone();
-                egui::ComboBox::from_id_salt(("kind", i)).width(210.0).selected_text(edit::label(&cur, l)).show_ui(ui, |ui| {
+                let combo = egui::ComboBox::from_id_salt(("kind", i)).width(210.0).selected_text(edit::label(&cur, l)).show_ui(ui, |ui| {
                     for k in &self.kinds {
                         if ui.selectable_label(disc(k) == disc(&cur), edit::label(k, l)).clicked() && disc(k) != disc(&cur) { next = k.clone(); }
                     }
                 });
-                ui.horizontal(|ui| { next = params(ui, i, next.clone(), l); });
+                let par = ui.horizontal(|ui| { next = params(ui, i, next.clone(), l); });
+                if lvl > 0.0 {
+                    let row = first.rect.union(combo.response.rect).union(par.response.rect).expand2(egui::vec2(8.0, 3.0));
+                    ui.painter().set(bg, egui::Shape::rect_filled(row, 6.0, hi.gamma_multiply(ROW_TINT * lvl)));
+                    let bar = egui::Rect::from_min_max(row.left_top(), egui::pos2(row.left() + 4.0, row.bottom()));
+                    ui.painter().rect_filled(bar, 2.0, hi.gamma_multiply(lvl));
+                }
                 ui.end_row();
                 if next != cur { edit::set_mapping(&mut self.cfg, self.sel, self.layer, *b, next); }
             }
@@ -185,36 +312,42 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        // janela transparente: o fundo é o painel (com alpha); sem isso o egui pintaria cinza escuro por baixo
+        if self.ap.look.window.opacity < 1.0 { [0.0; 4] } else { Color32::from_rgba_unmultiplied(12, 12, 12, 180).to_normalized_gamma_f32() }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         let ctx = &ui.ctx().clone();
-        if self.applied.as_ref() != Some(&self.ui) {
-            ctx.set_visuals(match self.ui.roles() { Some(r) => visuals(&r, self.ui.dark), None if self.ui.dark => egui::Visuals::dark(), None => egui::Visuals::light() });
-            self.applied = Some(self.ui.clone());
-        }
+        for e in self.live.poll() { match e { Live::Profile(n) => self.live_profile = n, e => self.pulses.apply(&e) } }
+        if self.ap.update(&self.ui) { self.apply_look(ctx); }
+        // enquanto algo brilha, ~60 quadros/s; parado, só acorda para olhar se o theme.toml mudou
+        ctx.request_repaint_after(Duration::from_millis(if self.pulses.active(Instant::now()) { 16 } else { 500 }));
+        let l = self.ui.lang;
         egui::Panel::top("top").show(ui, |ui| ui.horizontal(|ui| {
-            let l = self.ui.lang;
             if ui.button(l.t("Salvar", "Save")).clicked() { self.save(); }
             if ui.button(l.t("Carregar", "Load")).clicked() { self.load(); }
             if ui.button("⚙").on_hover_text(l.t("Configurações", "Settings")).clicked() { self.settings = true; }
             ui.colored_label(if self.err { ui.visuals().error_fg_color } else { ui.visuals().text_color() }, &self.msg);
-            // botão de idioma (switch PT | EN): vale na hora e fica salvo no ui.toml
+            if !self.ap.warnings.is_empty() { ui.colored_label(ui.visuals().error_fg_color, "⚠").on_hover_text(self.ap.warnings.join("\n")); }
+            // da direita para a esquerda: idioma, claro/escuro, estado do daemon
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let before = self.ui.lang;
+                let (before, dark) = (self.ui.lang, self.ui.dark);
                 ui.selectable_value(&mut self.ui.lang, Lang::En, "EN").on_hover_text(l.t("Idioma", "Language"));
                 ui.selectable_value(&mut self.ui.lang, Lang::Pt, "PT").on_hover_text(l.t("Idioma", "Language"));
-                if self.ui.lang != before { self.save_ui(); }
+                ui.add_space(8.0);
+                ui.selectable_value(&mut self.ui.dark, true, l.t("Escuro", "Dark")).on_hover_text(l.t("Tema claro/escuro", "Light/dark theme"));
+                ui.selectable_value(&mut self.ui.dark, false, l.t("Claro", "Light")).on_hover_text(l.t("Tema claro/escuro", "Light/dark theme"));
+                if self.ui.lang != before || self.ui.dark != dark { self.save_ui(); }
+                ui.add_space(8.0);
+                let up = self.live.connected();
+                let (dot, tip) = if up { (Color32::from_rgb(0x4c, 0xaf, 0x50), l.t("daemon conectado: os cliques acendem aqui", "daemon connected: clicks light up here")) }
+                    else { (Color32::GRAY, l.t("daemon desligado: nada acende (systemctl --user start xmbc)", "daemon off: nothing lights up (systemctl --user start xmbc)")) };
+                ui.colored_label(dot, "●").on_hover_text(tip);
             });
         }));
-        egui::Panel::left("profiles").show(ui, |ui| {
-            let l = self.ui.lang;
-            ui.heading(l.t("Perfis", "Profiles"));
-            let names: Vec<String> = std::iter::once(&self.cfg.default).chain(&self.cfg.profiles).map(|p| p.name.clone()).collect();
-            for (i, n) in names.iter().enumerate() { ui.selectable_value(&mut self.sel, i, n); }
-            ui.horizontal(|ui| {
-                if ui.button(l.t("Adicionar", "Add")).clicked() { self.sel = edit::add_profile(&mut self.cfg); }
-                if ui.add_enabled(self.sel > 0, egui::Button::new(l.t("Excluir", "Delete"))).clicked() { self.sel = edit::delete_profile(&mut self.cfg, self.sel); }
-            });
-        });
+        let side = self.ap.look.window.sidebar_width;
+        egui::Panel::left(("profiles", side as u32)).resizable(true).default_size(side).size_range(180.0..=600.0).show(ui, |ui| self.sidebar(ui));
         egui::CentralPanel::default().show(ui, |ui| {
             let l = self.ui.lang;
             if self.sel > 0 {
@@ -245,8 +378,9 @@ fn main() -> eframe::Result {
         Ok(s) => Config::from_toml(&s).unwrap_or_else(|e| { eprintln!("{path}: {e}"); std::process::exit(1) }),
         Err(_) => Config::default(),
     };
-    let opts = eframe::NativeOptions { viewport: egui::ViewportBuilder::default().with_inner_size([980.0, 640.0]), ..Default::default() };
-    eframe::run_native("XMBC", opts, Box::new(|_| Ok(Box::new(App::new(cfg, path)))))
+    // app_id fixo: é por ele que as regras de blur do compositor (docs/look.md) reconhecem a janela
+    let vp = egui::ViewportBuilder::default().with_inner_size([1040.0, 660.0]).with_app_id("xmbc").with_transparent(true);
+    eframe::run_native("XMBC", eframe::NativeOptions { viewport: vp, ..Default::default() }, Box::new(|cc| Ok(Box::new(App::new(cfg, path, &cc.egui_ctx)))))
 }
 
 #[cfg(test)]
@@ -262,7 +396,7 @@ mod tests {
     fn m3_visuals() {
         for dark in [true, false] {
             let r = xmbc_core::theme::roles("#6750A4", dark).unwrap();
-            let v = visuals(&r, dark);
+            let v = visuals(&r, dark, 12, 1.0);
             assert_eq!(v.panel_fill, c32(r.surface));
             assert_eq!(v.window_corner_radius, egui::CornerRadius::same(12));
             let w = &v.widgets;
@@ -274,5 +408,33 @@ mod tests {
             }
             assert!(contrast(v.selection.stroke.color, v.selection.bg_fill) >= 4.5, "selecionado dark={dark}");
         }
+    }
+
+    /// A linha do botão apertado é tingida com o destaque: o texto precisa continuar legível por cima (nos dois modos e no destaque padrão).
+    #[test]
+    fn pressed_row_text_stays_readable() {
+        for dark in [true, false] {
+            let r = xmbc_core::theme::roles("#6750A4", dark).unwrap();
+            for hi in [c32(r.highlight), DEFAULT_HIGHLIGHT] {
+                let row = c32(r.surface).lerp_to_gamma(hi, ROW_TINT);
+                assert!(contrast(c32(r.on_surface), row) >= 4.5, "dark={dark} hi={hi:?} ratio={}", contrast(c32(r.on_surface), row));
+            }
+        }
+        let plain = plain_visuals(true, 12, 1.0);
+        assert!(contrast(plain.widgets.noninteractive.fg_stroke.color, plain.panel_fill.lerp_to_gamma(DEFAULT_HIGHLIGHT, ROW_TINT)) >= 4.5);
+    }
+
+    #[test]
+    fn opacity_makes_panels_translucent_but_popups_opaque() {
+        let r = xmbc_core::theme::roles("#6750A4", true).unwrap();
+        let v = visuals(&r, true, 12, 0.6);
+        assert!((v.panel_fill.a() as f32 - 153.0).abs() <= 1.0, "{}", v.panel_fill.a());
+        assert_eq!(v.window_fill.a(), 255);                                              // menus e popups seguem opacos
+        assert_eq!(plain_visuals(true, 12, 1.0).panel_fill.a(), 255);
+    }
+
+    #[test]
+    fn system_font_resolves_something_or_nothing() {
+        if let Some((bytes, _)) = system_font("") { assert!(bytes.len() > 1000); }      // sem fontconfig: None, e a GUI usa a fonte do egui
     }
 }

@@ -1,0 +1,29 @@
+# Maintainer: local build. Uso: cd packaging/arch && makepkg -si
+pkgname=xmbc
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='X-Mouse Button Control clone: per-app mouse button remapping (X11 and Wayland)'
+arch=(x86_64 aarch64)
+license=(MIT)
+depends=(gcc-libs xdotool)
+makedepends=(cargo)
+optdepends=('kdotool: per-app profiles on KDE Wayland (AUR)'
+            'sway: per-app profiles on sway'
+            'hyprland: per-app profiles on Hyprland'
+            'gnome-shell: per-app profiles on GNOME Wayland need the xmbc-focus extension')
+install=xmbc.install
+
+build() {
+  cd "$startdir/../.."
+  cargo build --release -p xmbc-linux --target-dir "$srcdir/target"
+}
+
+package() {
+  cd "$startdir/../.."
+  install -Dm755 "$srcdir/target/release/xmbc-linux" "$pkgdir/usr/bin/xmbc"
+  install -Dm644 packaging/99-xmbc-uinput.rules "$pkgdir/usr/lib/udev/rules.d/99-xmbc-uinput.rules"
+  install -Dm644 packaging/xmbc-modules.conf "$pkgdir/usr/lib/modules-load.d/xmbc.conf"
+  install -Dm644 packaging/xmbc.service "$pkgdir/usr/lib/systemd/user/xmbc.service"
+  install -d "$pkgdir/usr/share/gnome-shell/extensions"
+  cp -r gnome-extension/xmbc-focus@local "$pkgdir/usr/share/gnome-shell/extensions/"
+}

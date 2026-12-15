@@ -1,0 +1,15 @@
+[package]
+name = "xmbc-macos"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+xmbc-core = { path = "../core" }
+
+# Só no macOS: no resto do workspace o crate compila como bin vazio.
+[target.'cfg(target_os = "macos")'.dependencies]
+core-graphics = "0.23"
+core-foundation = "0.9"
+objc2 = "0.5"
+objc2-foundation = { version = "0.2", features = ["NSString"] }
+objc2-app-kit = { version = "0.2", features = ["NSWorkspace", "NSRunningApplication", "NSEvent"] }

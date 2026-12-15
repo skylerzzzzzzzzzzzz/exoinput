@@ -1,0 +1,145 @@
+//! Daemon: captura mouses via evdev (EVIOCGRAB), reemite via uinput. Funciona em X11 e Wayland.
+mod watcher;
+use evdev::{uinput::VirtualDevice, AttributeSet, Device, EventType, InputEvent, KeyCode, RelativeAxisCode};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::{thread, time::Duration};
+use xmbc_core::*;
+
+struct Shared { eng: Mutex<Engine>, out: Mutex<VirtualDevice>, repeat: Mutex<Option<Arc<AtomicBool>>> }
+
+const REPEAT_MS: u64 = 50; // shortcut: intervalo fixo, expor na config se precisar
+
+fn btn_code(b: Button) -> Option<KeyCode> {
+    Some(match b { Button::Left => KeyCode::BTN_LEFT, Button::Right => KeyCode::BTN_RIGHT, Button::Middle => KeyCode::BTN_MIDDLE,
+        Button::X1 => KeyCode::BTN_SIDE, Button::X2 => KeyCode::BTN_EXTRA, _ => return None })
+}
+fn from_code(c: KeyCode) -> Option<Button> {
+    [Button::Left, Button::Right, Button::Middle, Button::X1, Button::X2].into_iter().find(|b| btn_code(*b) == Some(c))
+}
+fn key_name(t: &str) -> String {
+    let t = t.trim().to_lowercase();
+    match t.as_str() {
+        "ctrl" => "KEY_LEFTCTRL".into(), "shift" => "KEY_LEFTSHIFT".into(), "alt" => "KEY_LEFTALT".into(),
+        "super" | "win" | "meta" => "KEY_LEFTMETA".into(), "enter" => "KEY_ENTER".into(), "esc" => "KEY_ESC".into(),
+        "del" => "KEY_DELETE".into(), "pgup" => "KEY_PAGEUP".into(), "pgdn" => "KEY_PAGEDOWN".into(),
+        _ => format!("KEY_{}", t.to_uppercase()),
+    }
+}
+fn parse_keys(s: &str) -> Vec<KeyCode> {
+    s.split('+').filter_map(|t| { let k = key_name(t).parse::<KeyCode>().ok(); if k.is_none() { eprintln!("tecla desconhecida: {t}"); } k }).collect()
+}
+fn k(c: KeyCode, v: i32) -> InputEvent { InputEvent::new(EventType::KEY.0, c.0, v) }
+fn down(keys: &[KeyCode]) -> Vec<InputEvent> { keys.iter().map(|c| k(*c, 1)).collect() }
+fn up(keys: &[KeyCode]) -> Vec<InputEvent> { keys.iter().rev().map(|c| k(*c, 0)).collect() }
+fn tap(keys: &[KeyCode]) -> Vec<InputEvent> { [down(keys), up(keys)].concat() }
+fn rel(a: RelativeAxisCode, v: i32) -> InputEvent { InputEvent::new(EventType::RELATIVE.0, a.0, v) }
+
+/// Traduz as primitivas do motor em eventos uinput. `orig` é o evento original (para `Out::Pass`).
+fn to_events(sh: &Arc<Shared>, outs: Vec<Out>, orig: Option<InputEvent>) -> Vec<InputEvent> {
+    let mut o = vec![];
+    for out in outs {
+        match out {
+            Out::Pass => o.extend(orig),
+            Out::Btn(b, d) => o.extend(btn_code(b).map(|c| k(c, d as i32))),
+            Out::Tap(s) => o.extend(tap(&parse_keys(&s))),
+            Out::KeyDown(s) => o.extend(down(&parse_keys(&s))),
+            Out::KeyUp(s) => o.extend(up(&parse_keys(&s))),
+            Out::Media(m) => o.extend(tap(&[match m { MediaKey::VolUp => KeyCode::KEY_VOLUMEUP, MediaKey::VolDown => KeyCode::KEY_VOLUMEDOWN,
+                MediaKey::Mute => KeyCode::KEY_MUTE, MediaKey::PlayPause => KeyCode::KEY_PLAYPAUSE, MediaKey::Next => KeyCode::KEY_NEXTSONG,
+                MediaKey::Prev => KeyCode::KEY_PREVIOUSSONG }])),
+            // shortcut: atalhos padrão GNOME/KDE; trocar por IPC do compositor se o seu usar outros.
+            Out::Window(w) => o.extend(tap(&parse_keys(match w { WindowOp::Close => "alt+f4", WindowOp::Maximize => "super+up",
+                WindowOp::Minimize => "super+h", WindowOp::AlwaysOnTop => "alt+space" }))),
+            Out::Scroll(dx, dy) => o.extend([(RelativeAxisCode::REL_HWHEEL, dx), (RelativeAxisCode::REL_WHEEL, dy)].into_iter()
+                .filter(|(_, v)| *v != 0).map(|(a, v)| rel(a, v))),
+            Out::Run(cmd) => { let _ = std::process::Command::new("sh").arg("-c").arg(cmd).spawn(); }
+            Out::RepeatStart(s) => {
+                let stop = Arc::new(AtomicBool::new(false));
+                if let Some(old) = sh.repeat.lock().unwrap().replace(stop.clone()) { old.store(true, Ordering::Relaxed); }
+                let (sh, keys) = (sh.clone(), parse_keys(&s));
+                thread::spawn(move || while !stop.load(Ordering::Relaxed) {
+                    let _ = sh.out.lock().unwrap().emit(&tap(&keys));
+                    thread::sleep(Duration::from_millis(REPEAT_MS));
+                });
+            }
+            Out::RepeatStop => if let Some(s) = sh.repeat.lock().unwrap().take() { s.store(true, Ordering::Relaxed) },
+        }
+    }
+    o
+}
+
+fn handle_device(mut dev: Device, sh: Arc<Shared>) {
+    if let Err(e) = dev.grab() { eprintln!("grab falhou: {e}"); return; }
+    let mut acc = [0f32; 2]; // resto fracionário do movimento quando o cursor está lento
+    loop {
+        let evs: Vec<InputEvent> = match dev.fetch_events() { Ok(e) => e.collect(), Err(e) => { eprintln!("device saiu: {e}"); return; } };
+        let mut o = vec![];
+        let mut wheel_mapped = false;
+        for ev in evs {
+            let (t, c, v) = (ev.event_type(), ev.code(), ev.value());
+            if t == EventType::SYNCHRONIZATION { continue; }
+            if t == EventType::KEY && v != 2 {
+                if let Some(b) = from_code(KeyCode(c)) {
+                    let outs = sh.eng.lock().unwrap().handle(b, v == 1);
+                    o.extend(to_events(&sh, outs, Some(ev)));
+                    continue;
+                }
+            }
+            if t == EventType::KEY && v == 2 && from_code(KeyCode(c)).is_some() { continue; }
+            if t == EventType::RELATIVE && (c == RelativeAxisCode::REL_WHEEL.0 || c == RelativeAxisCode::REL_HWHEEL.0) && v != 0 {
+                let b = match (c == RelativeAxisCode::REL_WHEEL.0, v > 0) { (true, true) => Button::WheelUp, (true, false) => Button::WheelDown,
+                    (false, true) => Button::WheelRight, (false, false) => Button::WheelLeft };
+                let mut eng = sh.eng.lock().unwrap();
+                let (press, release) = (eng.handle(b, true), eng.handle(b, false)); // roda não tem "soltar"
+                drop(eng);
+                if press != [Out::Pass] { wheel_mapped = true; o.extend(to_events(&sh, [press, release].concat(), None)); continue; }
+            }
+            // eventos hi-res duplicam o wheel; somem junto com o mapeado
+            if wheel_mapped && t == EventType::RELATIVE && (c == 11 || c == 12) { continue; }
+            if t == EventType::RELATIVE && (c == RelativeAxisCode::REL_X.0 || c == RelativeAxisCode::REL_Y.0) {
+                let f = sh.eng.lock().unwrap().speed();
+                if f != 1.0 {
+                    let i = (c == RelativeAxisCode::REL_Y.0) as usize;
+                    let x = v as f32 * f + acc[i];
+                    let whole = x.trunc();
+                    acc[i] = x - whole;
+                    o.push(InputEvent::new(t.0, c, whole as i32));
+                    continue;
+                }
+            }
+            o.push(ev);
+        }
+        if !o.is_empty() { let _ = sh.out.lock().unwrap().emit(&o); }
+    }
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let path = std::env::args().nth(1).ok_or("uso: xmbc <config.toml>")?;
+    let cfg = Config::from_toml(&std::fs::read_to_string(path)?)?;
+
+    let mut keys = AttributeSet::<KeyCode>::new();
+    (1..0x2ff).for_each(|c| keys.insert(KeyCode(c)));
+    let mut rels = AttributeSet::<RelativeAxisCode>::new();
+    [0, 1, 6, 8, 11, 12].iter().for_each(|c| rels.insert(RelativeAxisCode(*c)));
+    let out = VirtualDevice::builder()?.name("xmbc virtual mouse").with_keys(&keys)?.with_relative_axes(&rels)?.build()?;
+    let sh = Arc::new(Shared { eng: Mutex::new(Engine::new(cfg)), out: Mutex::new(out), repeat: Mutex::new(None) });
+
+    let s2 = sh.clone();
+    thread::spawn(move || loop {
+        if let Some(w) = watcher::focused() { s2.eng.lock().unwrap().set_window(w); }
+        thread::sleep(Duration::from_millis(150));
+    });
+
+    let mut hs = vec![];
+    for (p, d) in evdev::enumerate() {
+        let is_mouse = d.supported_keys().is_some_and(|k| k.contains(KeyCode::BTN_LEFT)) && d.supported_relative_axes().is_some();
+        if !is_mouse || d.name().is_some_and(|n| n.contains("xmbc")) { continue; }
+        eprintln!("capturando {} ({:?})", d.name().unwrap_or("?"), p);
+        let s = sh.clone();
+        hs.push(thread::spawn(move || handle_device(d, s)));
+    }
+    if hs.is_empty() { return Err("nenhum mouse encontrado (grupo input?)".into()); }
+    hs.into_iter().for_each(|h| { let _ = h.join(); });
+    Ok(())
+}

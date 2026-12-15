@@ -1,0 +1,9 @@
+[package]
+name = "xmbc-linux"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+xmbc-core = { path = "../core" }
+evdev = "0.13"
+serde_json = "1"

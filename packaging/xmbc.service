@@ -1,0 +1,11 @@
+[Unit]
+Description=XMBC mouse button remapper
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/xmbc %h/.config/xmbc/config.toml
+Restart=on-failure
+
+[Install]
+WantedBy=graphical-session.target

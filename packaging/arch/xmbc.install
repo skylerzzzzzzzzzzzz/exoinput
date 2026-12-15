@@ -1,0 +1,8 @@
+post_install() {
+  echo "==> Adicione seu usuário ao grupo input e faça logout/login:  sudo usermod -aG input \$USER"
+  echo "==> Config em ~/.config/xmbc/config.toml, depois: systemctl --user enable --now xmbc"
+  echo "==> GNOME/Wayland: gnome-extensions enable xmbc-focus@local (após relogar)"
+  udevadm control --reload && udevadm trigger /dev/uinput 2>/dev/null || true
+  modprobe uinput 2>/dev/null || true
+}
+post_upgrade() { post_install; }

@@ -85,6 +85,8 @@ Globais:
 - [ ] Delay entre teclas simuladas; lembrar a camada atual; notificações; ícone na bandeja por camada; log e debug
 - [ ] Velocidade do cursor: 4 velocidades ciclicas, aceleração (enhance pointer precision), overlay do número da camada
 - [ ] Idiomas (pacotes `.xmbclp`)
+- [ ] GUI: destacar o botão que está sendo pressionado (o XMBC pinta a linha de laranja; ajuda a descobrir qual é o X1/X2 do mouse)
+- [ ] GUI: perfil novo a partir da lista de apps abertos (já existe o seletor) e "No Change" para desfazer um mapeamento
 
 ## Armadilhas que o changelog do XMBC mostra (viram testes nossos; nada copiado)
 - [ ] **Hotplug / suspender e voltar:** o daemon enumera os mouses uma vez só. Se o mouse for desconectado ou o PC voltar do suspend, a thread do dispositivo sai e ele nunca mais é capturado (bug real, o XMBC teve o equivalente: #674). Falta monitorar udev e recapturar.

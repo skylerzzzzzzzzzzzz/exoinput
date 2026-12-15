@@ -58,6 +58,37 @@ fn plain_visuals(dark: bool, radius: u8, opacity: f32) -> egui::Visuals {
     v
 }
 
+/// (arredondamento, espessura, linhas) de cada `[tui] border`; "double" desenha dois contornos.
+fn border_style(border: &str) -> (f32, f32, u8) { match border { "plain" => (0.0, 1.0, 1), "double" => (0.0, 1.0, 2), "thick" => (0.0, 3.0, 1), _ => (7.0, 1.0, 1) } }
+
+/// Prévia da TUI com as cores do tema atual, a borda escolhida e fonte monoespaçada (a TUI usa a do terminal).
+/// A moldura é desenhada com linhas: glifos de caixa na monoespaçada do egui saem desalinhados.
+fn tui_preview(ui: &mut egui::Ui, roles: Option<&Roles>, border: &str, l: Lang) {
+    let col = |f: fn(&Roles) -> (u8, u8, u8), d: Color32| roles.map_or(d, |r| c32(f(r)));
+    let (bg, fg, sel_bg, sel_fg, dim) = (col(|r| r.surface, Color32::from_gray(24)), col(|r| r.on_surface, Color32::from_gray(220)),
+        col(|r| r.primary, Color32::from_rgb(0, 205, 205)), col(|r| r.on_primary, Color32::BLACK), col(|r| r.on_surface_variant, Color32::GRAY));
+    let font = egui::FontId::monospace(14.0);
+    let ch = ui.fonts_mut(|f| f.row_height(&font));
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(240.0, ch * 4.0 + 28.0), egui::Sense::hover());
+    let p = ui.painter_at(rect);
+    p.rect_filled(rect, 4.0, bg);
+    let (round, w, lines) = border_style(border);
+    let outer = rect.shrink(6.0);
+    for i in 0..lines {
+        p.rect_stroke(outer.shrink(i as f32 * 3.0), round, egui::Stroke::new(w, dim), egui::StrokeKind::Inside);
+    }
+    let title = l.t("Perfis", "Profiles");
+    let tpos = egui::pos2(outer.left() + 12.0, outer.top() - ch / 2.0);
+    let tw = p.layout_no_wrap(title.into(), font.clone(), dim).size().x;
+    p.rect_filled(egui::Rect::from_min_size(tpos, egui::vec2(tw + 4.0, ch)), 0.0, bg);
+    p.text(tpos + egui::vec2(2.0, 0.0), egui::Align2::LEFT_TOP, title, font.clone(), dim);
+    for (i, name) in ["Default", "Firefox"].iter().enumerate() {
+        let row = egui::Rect::from_min_size(egui::pos2(outer.left() + 10.0, outer.top() + 12.0 + ch * i as f32 * 1.2), egui::vec2(outer.width() - 20.0, ch));
+        if i == 0 { p.rect_filled(row, 0.0, sel_bg); }
+        p.text(row.left_top() + egui::vec2(6.0, 0.0), egui::Align2::LEFT_TOP, name, font.clone(), if i == 0 { sel_fg } else { fg });
+    }
+}
+
 /// Fonte do sistema pelo fontconfig (`fc-match`); None = fica com a do egui. shortcut: sem fontconfig não há fonte própria.
 fn system_font(family: &str) -> Option<(Vec<u8>, u32)> {
     let q = if family.is_empty() { "sans-serif" } else { family };
@@ -247,6 +278,11 @@ impl App {
                 ui.small(l.t("Aproximação HSL do Material 3, não o HCT completo. Use Matugen para o HCT de verdade.", "HSL approximation of Material 3, not the full HCT. Use Matugen for the real thing."));
             }
             for w in &self.ap.warnings { ui.colored_label(ui.visuals().error_fg_color, format!("⚠ {w}")); }
+            ui.separator();
+            ui.label(egui::RichText::new(l.t("Subtema da TUI", "TUI subtheme")).strong());
+            ui.small(l.t("A TUI usa as cores do tema escolhido acima; a fonte é a do seu terminal (sem Roboto nem ícones lá).", "The TUI uses the colors of the theme chosen above; the font is your terminal's (no Roboto or icons there)."));
+            tui_preview(ui, self.ap.roles.as_ref(), &self.ap.look.tui.border, l);
+            ui.small(l.t("Borda e largura da sidebar da TUI: [tui] no theme.toml", "TUI border and sidebar width: [tui] in theme.toml"));
             ui.separator();
             ui.small(format!("{}: {}", l.t("estilo (cores, fonte, janela)", "style (colors, font, window)"), look::path().map_or("~/.config/xmbc/theme.toml".into(), |p| p.display().to_string())));
             ui.small(l.t("O arquivo recarrega sozinho ao salvar.", "The file reloads by itself when saved."));
@@ -449,6 +485,13 @@ mod tests {
         0.2126 * f(c.r()) + 0.7152 * f(c.g()) + 0.0722 * f(c.b())
     }
     fn contrast(a: Color32, b: Color32) -> f32 { let (x, y) = (lum(a), lum(b)); (x.max(y) + 0.05) / (x.min(y) + 0.05) }
+
+    #[test]
+    fn every_tui_border_style_has_a_look() {
+        assert_eq!(border_style("rounded"), (7.0, 1.0, 1));
+        assert!(border_style("plain").0 == 0.0 && border_style("thick").1 > 1.0 && border_style("double").2 == 2);
+        assert_eq!(border_style("qualquer coisa"), border_style("rounded")); // igual à TUI: nome desconhecido = rounded
+    }
 
     #[test]
     fn m3_visuals() {

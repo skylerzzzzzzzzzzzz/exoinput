@@ -1,0 +1,123 @@
+//! Lógica pura de edição de config (sem UI): reutilizada pela TUI e por uma futura GUI.
+use crate::*;
+use std::collections::HashMap;
+use Button::*;
+
+pub const BTNS: [Button; 9] = [Left, Right, Middle, X1, X2, WheelUp, WheelDown, WheelLeft, WheelRight];
+pub const MEDIA: [MediaKey; 6] = [MediaKey::VolUp, MediaKey::VolDown, MediaKey::Mute, MediaKey::PlayPause, MediaKey::Next, MediaKey::Prev];
+pub const WINOPS: [WindowOp; 4] = [WindowOp::Minimize, WindowOp::Maximize, WindowOp::Close, WindowOp::AlwaysOnTop];
+pub const TIMINGS: [KeyTiming; 9] = [KeyTiming::Pressed, KeyTiming::Released, KeyTiming::During, KeyTiming::PressedThread, KeyTiming::ReleasedThread,
+    KeyTiming::Repeat, KeyTiming::StickyRepeat, KeyTiming::StickyHold, KeyTiming::Both];
+const FACTORS: [f32; 4] = [0.5, 0.25, 0.1, 0.75];
+const CYCLES: [&[f32]; 3] = [&[1.0, 0.5, 0.25], &[1.0, 0.5], &[1.0, 0.25, 0.1]];
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum MatcherField { Process, Title, Class }
+
+pub fn next<T: PartialEq + Copy>(l: &[T], c: T) -> T { l[(l.iter().position(|x| *x == c).unwrap_or(0) + 1) % l.len()] }
+
+/// Próximo tipo de Action, com valores padrão (volta a None no fim).
+pub fn next_kind(a: &Action) -> Action {
+    use Action::*;
+    match a {
+        None => Inherit, Inherit => Disabled, Disabled => Click(Left), Click(_) => DoubleClick(Left), DoubleClick(_) => Hold(Left),
+        Hold(_) => StickyHold(Left), StickyHold(_) => Keys { keys: String::new(), timing: KeyTiming::default() },
+        // shortcut: Chord criado vazio, sub-mapa só editável no TOML
+        Keys { .. } => Chord(HashMap::new()), Chord(_) => Scroll { dx: 0, dy: -1 },
+        // shortcut: Scroll fixo em dy=-1, ajustar dx/dy direto no TOML
+        Scroll { .. } => Slow { factor: FACTORS[0], sticky: false }, Slow { .. } => CycleSpeed(CYCLES[0].to_vec()),
+        CycleSpeed(_) => Media(MEDIA[0]), Media(_) => Window(WINOPS[0]), Window(_) => Layer(1),
+        Layer(_) => NextLayer, NextLayer => PrevLayer, PrevLayer => Run(String::new()), Run(_) => None,
+    }
+}
+
+/// Troca o parâmetro da variante (botão/timing/fator/mídia/janela/camada).
+pub fn next_param(a: &Action) -> Action {
+    use Action::*;
+    match a {
+        Click(b) => Click(next(&BTNS, *b)), DoubleClick(b) => DoubleClick(next(&BTNS, *b)),
+        Hold(b) => Hold(next(&BTNS, *b)), StickyHold(b) => StickyHold(next(&BTNS, *b)),
+        Keys { keys, timing } => Keys { keys: keys.clone(), timing: next(&TIMINGS, *timing) },
+        Slow { factor, sticky } => Slow { factor: next(&FACTORS, *factor), sticky: *sticky },
+        CycleSpeed(v) => CycleSpeed(CYCLES[(CYCLES.iter().position(|c| *c == &v[..]).unwrap_or(CYCLES.len() - 1) + 1) % CYCLES.len()].to_vec()),
+        Media(m) => Media(next(&MEDIA, *m)), Window(w) => Window(next(&WINOPS, *w)),
+        Layer(n) => Layer(n % 5 + 1), o => o.clone(),
+    }
+}
+
+/// Texto curto para listas; o resto cai no Debug.
+pub fn describe(a: &Action) -> String {
+    match a {
+        Action::None => "(sem mudança)".into(),
+        Action::Keys { keys, timing } => format!("Keys \"{keys}\" [{timing:?}]"),
+        Action::Run(c) => format!("Run \"{c}\""),
+        o => format!("{o:?}"),
+    }
+}
+
+/// sel 0 = default, i = profiles[i-1]. Garante 5 camadas.
+pub fn profile_mut(cfg: &mut Config, sel: usize) -> &mut Profile {
+    let p = if sel == 0 { &mut cfg.default } else { &mut cfg.profiles[sel - 1] };
+    if p.layers.len() < 5 { p.layers.resize_with(5, HashMap::new); }
+    p
+}
+
+pub fn get_mapping(cfg: &mut Config, sel: usize, layer: usize, b: Button) -> Action {
+    profile_mut(cfg, sel).layers[layer].get(&b).cloned().unwrap_or(Action::None)
+}
+
+/// None remove o mapeamento (volta a passar o evento original).
+pub fn set_mapping(cfg: &mut Config, sel: usize, layer: usize, b: Button, a: Action) {
+    let m = &mut profile_mut(cfg, sel).layers[layer];
+    if a == Action::None { m.remove(&b); } else { m.insert(b, a); }
+}
+
+/// Retorna o índice (sel) do perfil novo.
+pub fn add_profile(cfg: &mut Config) -> usize {
+    cfg.profiles.push(Profile { name: "novo".into(), ..Default::default() });
+    cfg.profiles.len()
+}
+
+/// Retorna o novo sel; o default (0) não é removível.
+pub fn delete_profile(cfg: &mut Config, sel: usize) -> usize {
+    if sel == 0 { return 0; }
+    cfg.profiles.remove(sel - 1);
+    sel - 1
+}
+
+/// Texto vazio limpa o campo.
+pub fn set_matcher(p: &mut Profile, f: MatcherField, s: String) {
+    let o = if s.is_empty() { None } else { Some(s) };
+    match f { MatcherField::Process => p.matcher.process = o, MatcherField::Title => p.matcher.title = o, MatcherField::Class => p.matcher.class = o }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn kinds_cycle_and_slow() {
+        let (mut a, mut n) = (Action::None, 0);
+        loop { a = next_kind(&a); n += 1; if a == Action::None { break; } assert!(n < 30); }
+        assert_eq!(n, 18); // todas as variantes, de volta a None
+        assert_eq!(next_param(&Action::Slow { factor: 0.5, sticky: true }), Action::Slow { factor: 0.25, sticky: true });
+    }
+
+    #[test]
+    fn profiles_and_mappings() {
+        let mut c = Config::default();
+        set_mapping(&mut c, 0, 0, X1, Action::Disabled);
+        assert_eq!(get_mapping(&mut c, 0, 0, X1), Action::Disabled);
+        set_mapping(&mut c, 0, 0, X1, Action::None);
+        assert!(c.default.layers[0].is_empty());
+        let s = add_profile(&mut c);
+        assert_eq!(s, 1);
+        set_matcher(profile_mut(&mut c, s), MatcherField::Process, "firefox".into());
+        assert_eq!(c.profiles[0].matcher.process.as_deref(), Some("firefox"));
+        set_matcher(profile_mut(&mut c, s), MatcherField::Process, String::new());
+        assert!(c.profiles[0].matcher.process.is_none());
+        assert_eq!(delete_profile(&mut c, s), 0);
+        assert_eq!(delete_profile(&mut c, 0), 0);
+        assert!(c.profiles.is_empty());
+        assert_eq!(describe(&Action::Run("ls".into())), "Run \"ls\"");
+    }
+}

@@ -1,91 +1,52 @@
 //! Editor TUI do config TOML. Uso: xmbc-tui <arquivo.toml>
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use ratatui::{prelude::*, widgets::*};
-use std::collections::HashMap;
 use xmbc_core::*;
 
-use Button::*;
-const BTNS: [Button; 9] = [Left, Right, Middle, X1, X2, WheelUp, WheelDown, WheelLeft, WheelRight];
-const MEDIA: [MediaKey; 6] = [MediaKey::VolUp, MediaKey::VolDown, MediaKey::Mute, MediaKey::PlayPause, MediaKey::Next, MediaKey::Prev];
-const WINOPS: [WindowOp; 4] = [WindowOp::Minimize, WindowOp::Maximize, WindowOp::Close, WindowOp::AlwaysOnTop];
+mod theme;
+use theme::UiConfig;
+use xmbc_core::edit::{self, MatcherField, BTNS};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Field { Value, Name, Process, Title, Class }
+enum Field { Value, Name, Matcher(MatcherField), Seed }
 
 pub struct App {
     cfg: Config,
+    ui: UiConfig,
+    settings: bool,
     sel: usize,   // 0 = default, i = profiles[i-1]
     layer: usize, // 0..5
     btn: usize,
     edit: Option<(Field, String)>,
+    picker: Option<(Vec<String>, usize)>, // processos GUI; Enter preenche o matcher process
     msg: String,
     path: String,
 }
 
-fn next<T: PartialEq + Copy>(l: &[T], c: T) -> T { l[(l.iter().position(|x| *x == c).unwrap_or(0) + 1) % l.len()] }
-
-const TIMINGS: [KeyTiming; 9] = [KeyTiming::Pressed, KeyTiming::Released, KeyTiming::During, KeyTiming::PressedThread, KeyTiming::ReleasedThread,
-    KeyTiming::Repeat, KeyTiming::StickyRepeat, KeyTiming::StickyHold, KeyTiming::Both];
-const FACTORS: [f32; 4] = [0.5, 0.25, 0.1, 0.75];
-const CYCLES: [&[f32]; 3] = [&[1.0, 0.5, 0.25], &[1.0, 0.5], &[1.0, 0.25, 0.1]];
-
-/// Próximo tipo de Action, com valores padrão (volta a None no fim).
-fn next_kind(a: &Action) -> Action {
-    use Action::*;
-    match a {
-        None => Inherit, Inherit => Disabled, Disabled => Click(Left), Click(_) => DoubleClick(Left), DoubleClick(_) => Hold(Left),
-        Hold(_) => StickyHold(Left), StickyHold(_) => Keys { keys: String::new(), timing: KeyTiming::default() },
-        // shortcut: Chord criado vazio, sub-mapa só editável no TOML
-        Keys { .. } => Chord(HashMap::new()), Chord(_) => Scroll { dx: 0, dy: -1 },
-        // shortcut: Scroll fixo em dy=-1, ajustar dx/dy direto no TOML
-        Scroll { .. } => Slow { factor: FACTORS[0], sticky: false }, Slow { .. } => CycleSpeed(CYCLES[0].to_vec()),
-        CycleSpeed(_) => Media(MEDIA[0]), Media(_) => Window(WINOPS[0]), Window(_) => Layer(1),
-        Layer(_) => NextLayer, NextLayer => PrevLayer, PrevLayer => Run(String::new()), Run(_) => None,
-    }
-}
-/// Troca o parâmetro da variante (botão/timing/fator/mídia/janela/camada).
-fn next_param(a: &Action) -> Action {
-    use Action::*;
-    match a {
-        Click(b) => Click(next(&BTNS, *b)), DoubleClick(b) => DoubleClick(next(&BTNS, *b)),
-        Hold(b) => Hold(next(&BTNS, *b)), StickyHold(b) => StickyHold(next(&BTNS, *b)),
-        Keys { keys, timing } => Keys { keys: keys.clone(), timing: next(&TIMINGS, *timing) },
-        Slow { factor, sticky } => Slow { factor: next(&FACTORS, *factor), sticky: *sticky },
-        CycleSpeed(v) => CycleSpeed(CYCLES[(CYCLES.iter().position(|c| *c == &v[..]).unwrap_or(CYCLES.len() - 1) + 1) % CYCLES.len()].to_vec()),
-        Media(m) => Media(next(&MEDIA, *m)), Window(w) => Window(next(&WINOPS, *w)),
-        Layer(n) => Layer(n % 5 + 1), o => o.clone(),
-    }
-}
-
 impl App {
-    fn new(cfg: Config, path: String) -> Self { Self { cfg, sel: 0, layer: 0, btn: 0, edit: Option::None, msg: String::new(), path } }
-    fn prof(&mut self) -> &mut Profile {
-        let p = if self.sel == 0 { &mut self.cfg.default } else { &mut self.cfg.profiles[self.sel - 1] };
-        if p.layers.len() < 5 { p.layers.resize_with(5, HashMap::new); }
-        p
+    fn new(cfg: Config, path: String) -> Self {
+        Self { cfg, ui: UiConfig::load(), settings: false, sel: 0, layer: 0, btn: 0, edit: Option::None, picker: Option::None, msg: String::new(), path }
     }
-    fn action(&mut self) -> Action {
-        let (l, b) = (self.layer, BTNS[self.btn]);
-        self.prof().layers[l].get(&b).cloned().unwrap_or(Action::None)
-    }
-    fn set(&mut self, a: Action) {
-        let (l, b) = (self.layer, BTNS[self.btn]);
-        let m = &mut self.prof().layers[l];
-        if a == Action::None { m.remove(&b); } else { m.insert(b, a); }
-    }
+    fn prof(&mut self) -> &mut Profile { edit::profile_mut(&mut self.cfg, self.sel) }
+    fn action(&mut self) -> Action { edit::get_mapping(&mut self.cfg, self.sel, self.layer, BTNS[self.btn]) }
+    fn set(&mut self, a: Action) { edit::set_mapping(&mut self.cfg, self.sel, self.layer, BTNS[self.btn], a) }
+    fn save_ui(&mut self) { if let Err(e) = self.ui.save() { self.msg = format!("erro ui.toml: {e}"); } }
     fn commit(&mut self, f: Field, s: String) {
-        let o = if s.is_empty() { Option::None } else { Some(s.clone()) };
         match f {
             Field::Name => self.prof().name = s,
-            Field::Process => self.prof().matcher.process = o,
-            Field::Title => self.prof().matcher.title = o,
-            Field::Class => self.prof().matcher.class = o,
+            Field::Matcher(m) => edit::set_matcher(self.prof(), m, s),
+            Field::Seed => if theme::parse_hex(&s).is_some() { self.ui.seed = s; self.save_ui() } else { self.msg = "seed inválida (use #RRGGBB)".into() },
             Field::Value => match self.action() {
                 Action::Keys { timing, .. } => self.set(Action::Keys { keys: s, timing }),
                 Action::Run(_) => self.set(Action::Run(s)),
                 _ => {}
             },
         }
+    }
+    fn open_matcher(&mut self, f: MatcherField) {
+        let m = self.prof().matcher.clone();
+        let cur = match f { MatcherField::Process => m.process, MatcherField::Title => m.title, MatcherField::Class => m.class };
+        self.edit = Some((Field::Matcher(f), cur.unwrap_or_default()));
     }
     /// Retorna true para sair.
     pub fn key(&mut self, k: KeyCode) -> bool {
@@ -99,30 +60,49 @@ impl App {
             }
             return false;
         }
+        if let Some((l, i)) = &mut self.picker {
+            match k {
+                KeyCode::Up => *i = (*i + l.len() - 1) % l.len(),
+                KeyCode::Down => *i = (*i + 1) % l.len(),
+                KeyCode::Enter => { let n = l[*i].clone(); self.picker = Option::None; self.commit(Field::Matcher(MatcherField::Process), n); }
+                KeyCode::Esc | KeyCode::Char('m') => { self.picker = Option::None; self.open_matcher(MatcherField::Process); } // digitar manualmente
+                _ => {}
+            }
+            return false;
+        }
+        if self.settings {
+            match k {
+                KeyCode::Char('t') => { self.ui.theme = if self.ui.theme == theme::ThemeKind::Default { theme::ThemeKind::Material3 } else { theme::ThemeKind::Default }; self.save_ui() }
+                KeyCode::Char('d') => { self.ui.dark = !self.ui.dark; self.save_ui() }
+                KeyCode::Char('e') => self.edit = Some((Field::Seed, self.ui.seed.clone())),
+                KeyCode::Esc | KeyCode::Char('s') => self.settings = false,
+                KeyCode::Char('q') => return true,
+                _ => {}
+            }
+            return false;
+        }
         let n = self.cfg.profiles.len() + 1;
         match k {
             KeyCode::Char('q') => return true,
+            KeyCode::Char('s') => self.settings = true,
             KeyCode::Up => self.btn = (self.btn + 8) % 9,
             KeyCode::Down => self.btn = (self.btn + 1) % 9,
             KeyCode::Left => self.sel = (self.sel + n - 1) % n,
             KeyCode::Right => self.sel = (self.sel + 1) % n,
             KeyCode::Char(c @ '1'..='5') => self.layer = c as usize - '1' as usize,
-            KeyCode::Char('c') => { let a = next_kind(&self.action()); self.set(a) }
-            KeyCode::Char('v') => { let a = next_param(&self.action()); self.set(a) }
+            KeyCode::Char('c') => { let a = edit::next_kind(&self.action()); self.set(a) }
+            KeyCode::Char('v') => { let a = edit::next_param(&self.action()); self.set(a) }
             KeyCode::Enter => match self.action() { Action::Keys { keys: s, .. } | Action::Run(s) => self.edit = Some((Field::Value, s)), _ => {} },
             KeyCode::Char('x') => if let Action::Slow { factor, sticky } = self.action() { self.set(Action::Slow { factor, sticky: !sticky }) },
-            KeyCode::Char('a') => {
-                self.cfg.profiles.push(Profile { name: "novo".into(), ..Default::default() });
-                self.sel = n;
-                self.edit = Some((Field::Name, "novo".into()));
+            KeyCode::Char('a') => { self.sel = edit::add_profile(&mut self.cfg); self.edit = Some((Field::Name, "novo".into())); }
+            KeyCode::Char('d') => self.sel = edit::delete_profile(&mut self.cfg, self.sel),
+            KeyCode::Char('p') if self.sel > 0 => {
+                let apps: Vec<String> = running_gui_apps().into_iter().map(|w| w.process).collect();
+                if apps.is_empty() { self.open_matcher(MatcherField::Process) } else { self.picker = Some((apps, 0)) }
             }
-            KeyCode::Char('d') if self.sel > 0 => { self.cfg.profiles.remove(self.sel - 1); self.sel -= 1; }
-            KeyCode::Char(c @ ('p' | 't' | 'l')) if self.sel > 0 => {
-                let (f, m) = (match c { 'p' => Field::Process, 't' => Field::Title, _ => Field::Class }, self.prof().matcher.clone());
-                let cur = match f { Field::Process => m.process, Field::Title => m.title, _ => m.class };
-                self.edit = Some((f, cur.unwrap_or_default()));
-            }
-            KeyCode::Char('s') => {
+            KeyCode::Char('t') if self.sel > 0 => self.open_matcher(MatcherField::Title),
+            KeyCode::Char('l') if self.sel > 0 => self.open_matcher(MatcherField::Class),
+            KeyCode::Char('w') => {
                 // erros de escrita viram mensagem; nunca derrubam a TUI com edições não salvas
                 self.msg = match toml::to_string_pretty(&self.cfg).map_err(|e| e.to_string())
                     .and_then(|t| std::fs::write(&self.path, t).map_err(|e| e.to_string())) {
@@ -136,25 +116,41 @@ impl App {
 }
 
 fn draw(f: &mut Frame, app: &mut App) {
+    let st = theme::styles(app.ui.roles().as_ref());
+    f.render_widget(Block::new().style(st.base), f.area());
+    let bordered = |t: String| Block::bordered().title(t).border_style(st.border).style(st.base);
     let [top, body, foot] = Layout::vertical([Constraint::Length(5), Constraint::Min(11), Constraint::Length(3)]).areas(f.area());
+    let help = match (&app.edit, &app.picker, app.settings) {
+        (Some((fl, b)), _, _) => format!("editando {fl:?}: {b}_  (Enter ok, Esc cancela)"),
+        (_, Some(_), _) => "↑↓ escolher  Enter usa  m/Esc digitar manualmente".into(),
+        (_, _, true) => format!("t tema  d claro/escuro  e seed  s/Esc volta  q sair  {}", app.msg),
+        _ => format!("←→ perfil  1-5 camada  ↑↓ botão  c tipo  v param  x sticky(Slow)  Enter texto  a/d perfil  p/t/l matcher  w salvar  s config  q sair  {}", app.msg),
+    };
+    let hs = if app.msg.starts_with("erro") || app.msg.contains("inválida") { st.error } else { st.base };
+    f.render_widget(Paragraph::new(help).style(hs).block(bordered(String::new())), foot);
+    if app.settings {
+        let u = &app.ui;
+        f.render_widget(Paragraph::new(format!("tema: {:?}\nescuro: {}\nseed: {}\n(aproximação HSL do Material 3, não o HCT completo)", u.theme, u.dark, u.seed))
+            .block(bordered("Configurações".into())), top.union(body));
+        return;
+    }
+    if let Some((l, i)) = &app.picker {
+        let rows: Vec<ListItem> = l.iter().enumerate().map(|(n, s)| ListItem::new(s.clone()).style(if n == *i { st.selected } else { st.base })).collect();
+        f.render_widget(List::new(rows).block(bordered("Apps gráficos em execução".into())), top.union(body));
+        return;
+    }
     let names: Vec<String> = std::iter::once(&app.cfg.default).chain(&app.cfg.profiles).enumerate()
         .map(|(i, p)| if i == app.sel { format!("[{}]", p.name) } else { p.name.clone() }).collect();
     let (sel, layer) = (app.sel, app.layer);
     let m = app.prof().matcher.clone();
     let d = |o: &Option<String>| o.clone().unwrap_or("-".into());
     f.render_widget(Paragraph::new(format!("{}\nmatcher: process={} title={} class={}  | camada {}", names.join(" "), d(&m.process), d(&m.title), d(&m.class), layer + 1))
-        .block(Block::bordered().title(format!("Perfis (sel {sel})"))), top);
+        .block(bordered(format!("Perfis (sel {sel})"))), top);
     let rows: Vec<ListItem> = (0..9).map(|i| {
         let a = app.prof().layers[layer].get(&BTNS[i]).cloned().unwrap_or(Action::None);
-        let s = format!("{:?} => {:?}", BTNS[i], a);
-        ListItem::new(if i == app.btn { s.black().on_cyan() } else { s.into() })
+        ListItem::new(format!("{:?} => {}", BTNS[i], edit::describe(&a))).style(if i == app.btn { st.selected } else { st.base })
     }).collect();
-    f.render_widget(List::new(rows).block(Block::bordered().title("Botões")), body);
-    let help = match &app.edit {
-        Some((fl, b)) => format!("editando {fl:?}: {b}_  (Enter ok, Esc cancela)"),
-        Option::None => format!("←→ perfil  1-5 camada  ↑↓ botão  c tipo  v param  x sticky(Slow)  Enter texto  a/d perfil  p/t/l matcher  s salvar  q sair  {}", app.msg),
-    };
-    f.render_widget(Paragraph::new(help).block(Block::bordered()), foot);
+    f.render_widget(List::new(rows).block(bordered("Botões".into())), body);
 }
 
 fn main() -> std::io::Result<()> {
@@ -181,9 +177,11 @@ fn main() -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn app() -> App { let mut a = App::new(Config::default(), "x".into()); a.ui = UiConfig::default(); a }
+
     #[test]
     fn edit_flow() {
-        let mut a = App::new(Config::default(), "x".into());
+        let mut a = app();
         for k in [KeyCode::Down, KeyCode::Down, KeyCode::Down] { a.key(k); }
         while !matches!(a.action(), Action::Keys { .. }) { a.key(KeyCode::Char('c')); } // X1 = Keys
         for k in [KeyCode::Enter, KeyCode::Char('a'), KeyCode::Char('b'), KeyCode::Enter] { a.key(k); }
@@ -192,15 +190,25 @@ mod tests {
         assert_eq!(a.action(), Action::Keys { keys: "ab".into(), timing: KeyTiming::Released });
         for _ in 0..8 { a.key(KeyCode::Char('v')); } // 9 timings dão a volta
         a.key(KeyCode::Char('a')); // novo perfil, edita nome
-        for k in [KeyCode::Backspace, KeyCode::Char('f'), KeyCode::Enter, KeyCode::Char('p'), KeyCode::Char('x'), KeyCode::Enter] { a.key(k); }
+        for k in [KeyCode::Backspace, KeyCode::Char('f'), KeyCode::Enter, KeyCode::Char('p')] { a.key(k); }
+        if a.picker.is_some() { a.key(KeyCode::Esc); } // sem apps GUI ou com: cai em digitação manual
+        for k in [KeyCode::Char('x'), KeyCode::Enter] { a.key(k); }
         assert_eq!((a.sel, a.cfg.profiles[0].name.as_str(), a.cfg.profiles[0].matcher.process.as_deref()), (1, "novf", Some("x")));
     }
 
     #[test]
-    fn kinds_cycle_and_slow() {
-        let (mut a, mut n) = (Action::None, 0);
-        loop { a = next_kind(&a); n += 1; if a == Action::None { break; } assert!(n < 30); }
-        assert_eq!(n, 18); // todas as variantes, de volta a None
-        assert_eq!(next_param(&Action::Slow { factor: 0.5, sticky: true }), Action::Slow { factor: 0.25, sticky: true });
+    fn picker_fills_process() {
+        let mut a = app();
+        a.key(KeyCode::Char('a')); a.key(KeyCode::Enter);
+        a.picker = Some((vec!["firefox".into(), "gimp".into()], 0));
+        a.key(KeyCode::Down); a.key(KeyCode::Enter);
+        assert_eq!(a.cfg.profiles[0].matcher.process.as_deref(), Some("gimp"));
+    }
+
+    #[test]
+    fn seed_validation() {
+        let mut a = app();
+        a.commit(Field::Seed, "nope".into());
+        assert_eq!(a.ui.seed, "#6750A4");
     }
 }

@@ -3,6 +3,10 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
+pub mod apps;
+pub mod edit;
+pub use apps::running_gui_apps;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord)]
 pub enum Button { Left, Right, Middle, X1, X2, WheelUp, WheelDown, WheelLeft, WheelRight }
 

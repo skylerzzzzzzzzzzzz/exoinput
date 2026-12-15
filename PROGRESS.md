@@ -167,3 +167,10 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 - [x] README is in English; `theme.toml` template is in English
 - [~] "Look like LinuxToys": I could not open LinuxToys, only its repo page. I used the libadwaita guidelines (boxed lists, one body size, hierarchy by weight/colour) as the reference. Not a copy of LinuxToys
 - [ ] TUI has no scale setting (the terminal owns font size)
+
+## KDE test setup (VM, for the user to try xmbc-rs)
+- [x] The VM now logs into **Plasma (Wayland)** by itself (SDDM autologin `Session=plasma.desktop`). Hyprland backup: `~/autologin.conf.hyprland.bak` in the VM home. Gotcha: a `*.bak` file left in `/etc/sddm.conf.d/` is still read by SDDM and overrides the session; keep backups elsewhere
+- [x] Daemon runs as a **systemd user service** (`/usr/local/bin/xmbc`), the GUI autostarts, theme is Qt/KDE (follows Breeze). Release build of daemon, GUI and TUI in `/usr/local/bin`
+- [x] **Per-window profile on real KDE Wayland**: with the GUI focused, the live socket reported the profile whose matcher is `class = "xmbc"` (kdotool). Config restored after the check
+- [~] Window under the cursor (`profile_by = "cursor"`) on KDE: not tested. Simulated keys reaching a KDE app: not tested
+- [ ] **Not measured yet on the real XMBC**: profile inheritance of Options, "invert" on a mapped wheel, speed curve. The Windows XMBC is running on the user's PC (started 19:10, config differs from my backup), so I did not touch it. Needs it closed first

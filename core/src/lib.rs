@@ -37,14 +37,14 @@ pub struct ChordCfg {
     pub block: bool,
     /// Depois de N ms segurado, roda o default e o chord morre. 0 = desligado.
     pub unblock_after_ms: u32,
-    /// Ao mover o mouse (>= `MOVE_PX`), roda o default e o chord morre.
+    /// Ao mover o mouse (deslocamento > `move_px`), roda o default e o chord morre.
     pub unblock_on_move: bool,
+    /// "Mover" = deslocamento desde o aperto passar de N px em qualquer eixo (medido: limite 5 dispara em 6; 10 em 11).
+    pub move_px: u32,
 }
 impl Default for ChordCfg {
-    fn default() -> Self { Self { map: HashMap::new(), default: Box::new(Action::None), block: true, unblock_after_ms: 750, unblock_on_move: true } }
+    fn default() -> Self { Self { map: HashMap::new(), default: Box::new(Action::None), block: true, unblock_after_ms: 750, unblock_on_move: true, move_px: 5 } }
 }
-/// shortcut: soma |dx|+|dy| desde o aperto; o XMBC guarda 5 px no XML mas não medi a métrica exata. Ajustar se o gesto pesar.
-pub const MOVE_PX: u32 = 5;
 
 /// Uma ação do Button Held: depois de segurar `ms`. Em ordem crescente (o motor ordena). Passo desligado = não listar.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -62,13 +62,15 @@ pub struct HeldCfg {
     /// A última ação começa ao atingir o tempo e só termina ao soltar; com `false` termina logo depois de começar.
     pub wait_release: bool,
     pub abort: HeldAbort,
+    /// Deslocamento desde o aperto que conta como "mover" (mesma regra do chord).
+    pub abort_px: u32,
 }
 impl Default for HeldCfg {
-    fn default() -> Self { Self { normal: Box::new(Action::None), steps: vec![], wait_release: true, abort: HeldAbort::Off } }
+    fn default() -> Self { Self { normal: Box::new(Action::None), steps: vec![], wait_release: true, abort: HeldAbort::Off, abort_px: 5 } }
 }
 /// O XMBC só considera um passo atingido ~10 ms depois do tempo configurado (medido: 500→510, 1000→1005..1010, 1500→~1510 ms).
 pub const HELD_SLACK_MS: u64 = 10;
-struct HeldState { cfg: HeldCfg, t0: u64, moved: u32, done: bool, running: Option<Action> }
+struct HeldState { cfg: HeldCfg, t0: u64, moved: (i32, i32), done: bool, running: Option<Action> }
 
 /// Junta KeyDown+KeyUp da mesma tecla em Tap, para o backend segurar a tecla por TAP_MS.
 fn merge_taps(o: Vec<Out>) -> Vec<Out> {
@@ -170,7 +172,7 @@ impl Config {
     }
 }
 
-struct ChordState { b: Button, cfg: ChordCfg, t0: u64, moved: u32, used: bool, fired: bool }
+struct ChordState { b: Button, cfg: ChordCfg, t0: u64, moved: (i32, i32), used: bool, fired: bool }
 
 pub struct Engine {
     pub cfg: Config,
@@ -210,20 +212,18 @@ impl Engine {
         }
         o
     }
-    /// Movimento do mouse (|dx|+|dy|). Dispara o "soltar ao mover" do chord e o abort do Held.
-    pub fn moved(&mut self, px: u32) -> Vec<Out> {
-        let mut o = match &mut self.chord {
-            Some(c) if c.cfg.block && !c.fired && !c.used && c.cfg.unblock_on_move => {
-                c.moved += px;
-                if c.moved >= MOVE_PX { self.fire_chord_default() } else { vec![] }
-            }
-            _ => vec![],
-        };
+    /// Movimento do mouse em contagens (dx,dy). O XMBC compara o deslocamento desde o aperto (não o caminho) com o limite, eixo a eixo.
+    /// shortcut: conto as contagens brutas do dispositivo; o XMBC usa pixels do cursor (com aceleração). Igual com aceleração desligada.
+    pub fn moved(&mut self, dx: i32, dy: i32) -> Vec<Out> {
+        let far = |m: &mut (i32, i32), px: u32| { m.0 += dx; m.1 += dy; m.0.unsigned_abs() > px || m.1.unsigned_abs() > px };
+        let mut o = vec![];
+        if let Some(c) = &mut self.chord {
+            if c.cfg.block && !c.fired && !c.used && c.cfg.unblock_on_move && far(&mut c.moved, c.cfg.move_px) { o = self.fire_chord_default(); }
+        }
         let bs: Vec<Button> = self.held.iter().filter(|(_, h)| !h.done && h.cfg.abort != HeldAbort::Off).map(|(b, _)| *b).collect();
         for b in bs {
             let h = self.held.get_mut(&b).unwrap();
-            h.moved += px;
-            if h.moved < MOVE_PX { continue; }
+            if !far(&mut h.moved, h.cfg.abort_px) { continue; }
             h.done = true;
             let a = match (h.cfg.abort, h.cfg.steps.last()) { (HeldAbort::Last, Some(s)) => s.action.clone(), _ => (*h.cfg.normal).clone() };
             h.running = Some(a.clone());
@@ -293,13 +293,13 @@ impl Engine {
         if let Action::Held(cfg) = &a {
             let mut cfg = cfg.clone();
             cfg.steps.sort_by_key(|s| s.ms);
-            self.held.insert(b, HeldState { cfg, t0: self.now, moved: 0, done: false, running: None });
+            self.held.insert(b, HeldState { cfg, t0: self.now, moved: (0, 0), done: false, running: None });
             self.latched.insert(b, a);
             return vec![];
         }
         if let Action::Chord(cfg) = &a {
             let block = cfg.block;
-            self.chord = Some(ChordState { b, cfg: cfg.clone(), t0: self.now, moved: 0, used: false, fired: false });
+            self.chord = Some(ChordState { b, cfg: cfg.clone(), t0: self.now, moved: (0, 0), used: false, fired: false });
             self.latched.insert(b, a);
             return if block { vec![] } else { self.fire_chord_default() };
         }
@@ -495,16 +495,29 @@ Middle = "PrevLayer"
     fn chord_unblock_on_move() {
         let mut e = one(Action::Chord(chord(|_| {})));
         e.handle(X1, true);
-        assert_eq!(e.moved(2), vec![]);
-        assert_eq!(e.moved(3), tap_b());                         // 5 px acumulados
+        assert_eq!(e.moved(5, 0), vec![]);                       // 5 px: ainda não (medido: dispara em 6)
+        assert_eq!(e.moved(1, 0), tap_b());
         assert_eq!(e.handle(Left, true), vec![Out::Pass]);
+    }
+
+    #[test]
+    fn move_is_displacement_per_axis_not_path() {                // medido no XMBC (exp_move2.py)
+        let mut e = one(Action::Chord(chord(|_| {})));
+        e.handle(X1, true);
+        for _ in 0..20 { assert_eq!(e.moved(3, 0), vec![]); assert_eq!(e.moved(-3, 0), vec![]); }   // vai-e-volta: caminho enorme, deslocamento 0
+        assert_eq!(e.moved(5, 5), vec![]);                       // diagonal (5,5): eixos não se somam
+        assert_eq!(e.moved(0, 1), tap_b());                      // y chegou a 6
+        let mut e = one(Action::Chord(chord(|c| c.move_px = 10)));
+        e.handle(X1, true);
+        assert_eq!(e.moved(-10, 0), vec![]);
+        assert_eq!(e.moved(-1, 0), tap_b());                     // negativo também; limite configurável
     }
 
     #[test]
     fn chord_without_block_fires_default_on_press_and_chord_stays() {
         let mut e = one(Action::Chord(chord(|c| c.block = false)));
         assert_eq!(e.handle(X1, true), tap_b());
-        assert_eq!(e.moved(50), vec![]);                         // mover não mata o chord neste modo
+        assert_eq!(e.moved(50, 0), vec![]);                         // mover não mata o chord neste modo
         assert_eq!(e.tick(5000), vec![]);
         assert_eq!(e.handle(Left, true), vec![Out::Btn(Right, true), Out::Btn(Right, false)]);
         e.handle(Left, false);
@@ -516,7 +529,7 @@ Middle = "PrevLayer"
         let mut e = one(Action::Chord(chord(|c| { c.unblock_after_ms = 0; c.unblock_on_move = false; })));
         e.handle(X1, true);
         assert_eq!(e.tick(60_000), vec![]);
-        assert_eq!(e.moved(500), vec![]);
+        assert_eq!(e.moved(500, 0), vec![]);
         assert_eq!(e.handle(X1, false), tap_b());                // default só ao soltar, mesmo depois de muito tempo
     }
 
@@ -585,18 +598,18 @@ Middle = "PrevLayer"
         for (abort, k) in [(HeldAbort::Normal, "n"), (HeldAbort::Last, "c")] {
             let mut e = one(held(|c| c.abort = abort));
             e.tick(0); e.handle(X1, true); e.tick(200);
-            assert_eq!(e.moved(3), vec![], "abaixo de 5 px não aborta");
-            assert_eq!(e.moved(3), vec![Out::KeyDown(k.into())]);
+            assert_eq!(e.moved(5, 0), vec![], "até 5 px não aborta");
+            assert_eq!(e.moved(1, 0), vec![Out::KeyDown(k.into())]);
             assert_eq!(e.tick(2000), vec![], "a última ação não roda depois do abort");
             assert_eq!(e.handle(X1, false), vec![Out::KeyUp(k.into())]);
         }
         let mut e = one(held(|c| c.abort = HeldAbort::Normal));      // mover depois da última começar não muda nada
         e.tick(0); e.handle(X1, true); e.tick(1510);
-        assert_eq!(e.moved(50), vec![]);
+        assert_eq!(e.moved(50, 0), vec![]);
         assert_eq!(e.handle(X1, false), vec![Out::KeyUp("c".into())]);
         let mut e = one(held(|_| {}));                                // abort desligado: mover não faz nada
         e.tick(0); e.handle(X1, true);
-        assert_eq!(e.moved(50), vec![]);
+        assert_eq!(e.moved(50, 0), vec![]);
     }
 
     #[test]

@@ -36,13 +36,24 @@ def T2(): btn(e.BTN_SIDE, 1); time.sleep(0.2); click(e.BTN_EXTRA); time.sleep(0.
 def T3(): btn(e.BTN_SIDE, 1); time.sleep(1.3); btn(e.BTN_SIDE, 0)
 def T4(): btn(e.BTN_SIDE, 1); time.sleep(0.1); mv(20); time.sleep(0.3); click(e.BTN_EXTRA); time.sleep(0.2); btn(e.BTN_SIDE, 0)
 
-S = [("T1", T1), ("T2", T2), ("T3", T3), ("T4", T4)]
+def T5(): btn(e.BTN_SIDE, 1); time.sleep(0.1); mv(3); time.sleep(0.05); mv(2); time.sleep(0.4); btn(e.BTN_SIDE, 0)   # 5 px: não passa do limite
+def T6(): btn(e.BTN_SIDE, 1); time.sleep(0.1); mv(3); time.sleep(0.05); mv(3); time.sleep(0.4); btn(e.BTN_SIDE, 0)   # 6 px: passa
+def T7(): btn(e.BTN_SIDE, 1); time.sleep(0.1)                                                                         # vai-e-volta: deslocamento 0
+def T8():
+    btn(e.BTN_SIDE, 1); time.sleep(0.1)
+    for _ in range(10): mv(4); mv(-4)
+    time.sleep(0.3); btn(e.BTN_SIDE, 0)
+
+S = [("T5", T5), ("T6", T6), ("T8", T8), ("T1", T1), ("T2", T2), ("T3", T3), ("T4", T4)]
 A, B = e.KEY_A, e.KEY_B
 r = []
 def check(nome, cond, ev): r.append(cond); print("PASS" if cond else "FAIL", nome, "" if cond else ev)
 codes = lambda ev: [(c, v) for _, c, v in ev]
 
 pad = run(True, 750, True, S)
+check("mover 5 px (limite 5): não solta; b só ao soltar (~550ms)", codes(pad["T5"]) == [(B, 1), (B, 0)] and pad["T5"][0][0] >= 500, pad["T5"])
+check("mover 6 px: b na hora (<250ms), medido no XMBC: dispara em 6", codes(pad["T6"]) == [(B, 1), (B, 0)] and pad["T6"][0][0] < 250, pad["T6"])
+check("vai-e-volta (caminho 80, deslocamento 0): não solta; b só ao soltar", codes(pad["T8"]) == [(B, 1), (B, 0)] and pad["T8"][0][0] >= 380, pad["T8"])
 check("padrão T1: X1 sozinho => b só ao SOLTAR (>=100ms)", codes(pad["T1"]) == [(B, 1), (B, 0)] and pad["T1"][0][0] >= 95, pad["T1"])
 check("padrão T2: chord => a ao pressionar X2; nada ao soltar X1", codes(pad["T2"]) == [(A, 1), (A, 0)] and 190 <= pad["T2"][0][0] <= 260, pad["T2"])
 check("padrão T3: segurado => b aos ~750ms, uma vez, nada ao soltar", codes(pad["T3"]) == [(B, 1), (B, 0)] and 720 <= pad["T3"][0][0] <= 860, pad["T3"])

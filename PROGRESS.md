@@ -12,7 +12,7 @@
 - [x] Perfil pela janela **sob o cursor** (`profile_by = "cursor"` na config; padrão `focus`). Hyprland testado (`e2e_cursor.py` 4/4: foco numa janela, cursor em outra). X11 escrito, **não testado**. sway, KDE e GNOME caem em foco (sem API de janela sob o cursor)
 - [ ] `profile_by` na TUI e na GUI (hoje só no TOML)
 - [x] Button Chording completo, **conferido contra o XMBC** em caixa-preta: ação Default (No Chord), bloquear até formar, soltar após N ms, soltar ao mover (`ChordCfg`; TOML: `Chord = { block, unblock_after_ms, unblock_on_move, default, map }`). 18 testes no `core` + `e2e_chord.py` 8/8 no daemon
-- [ ] Chording: editar o sub-mapa e as opções na TUI e na GUI (só TOML); distância exata do "mover" não medida (uso 5 px somados)
+- [ ] Chording: editar o sub-mapa e as opções na TUI e na GUI (só TOML)
 - [x] Sticky (click-drag, teclas presas, repeat)
 - [x] Slow down cursor (pressionado / sticky) e Cycle speed
 - [x] Mídia, operações de janela, Run
@@ -63,7 +63,7 @@ Correções ao que eu tinha dito antes:
 Ações (a lista inteira tem 135 itens; Windows-only como Charms Bar, Cortana, Flip 3D ficam de fora):
 - [x] No Change, Same As Default, Disable, cliques 1–5, Double Click, roda/tilt, Sticky left/right/middle/4/5, camada N/próxima/anterior, mídia, Run, Slow down (pressed/sticky), Cycle speed, Simulated Keys (9 métodos), Button Chording
 - [x] Button Held (ação por tempo, até 3 passos + Normal Click, "esperar soltar", abort ao mover para Normal ou Last), **conferido contra o XMBC** em caixa-preta. TOML: `Held = { normal, steps = [{ms, action}], wait_release, abort = "Off|Normal|Last" }`. borda do tempo medida (passo vale após N+10 ms). 7 testes no `core` + `e2e_held.py` 12/12 no daemon
-- [ ] Held: editar passos na TUI e na GUI (só TOML); distância exata do abort (uso 5 px)
+- [ ] Held: editar passos na TUI e na GUI (só TOML)
 - [ ] Double Click Drag; Sticky Left Button X-Axis / Y-Axis
 - [ ] Change Movement to Scroll (8 variações: sticky, invertido, travar eixo, ação sem movimento)
 - [ ] Scroll Window Up/Down/Left/Right
@@ -98,6 +98,7 @@ Globais:
 - [ ] Deadlock entre a thread de repeat e a do hook (#820): o repeat trava `out`, o handler trava `eng` e depois `out`. Revisar a ordem dos locks e testar sob carga.
 - [ ] Rolagem de alta resolução (smooth scroll) mapeada para ação (#717): testar com mouse real
 - [x] Button Held: cancelar se mover o mouse (#734)
+- [x] "Mover" medido: deslocamento desde o aperto > N px em qualquer eixo (não soma, não é caminho); `move_px` no Chord e `abort_px` no Held (padrão 5). `e2e_chord.py` 11/11
 - [ ] Atrasos acumulados em sequências com espera (#809)
 - [ ] Salvar a config quando a pasta foi apagada (#808): criar o diretório; importar TOML inválido sem travar (#712)
 - [ ] Atalhos de mídia/volume com repetição e passos configuráveis (#754)

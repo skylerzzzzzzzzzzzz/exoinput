@@ -37,7 +37,7 @@ Com **"Block / Delay original button action until chord is established"** ligado
 
 Com o bloqueio **desligado**: o Default roda ao **pressionar**, o chord continua valendo (inclusive depois de mover o mouse) e soltar não roda nada.
 
-Não medido: a distância exata do "mover" (o XML guarda `UnblockMPixels="5"`, o manual diz 4 px), o que acontece com o original se o Default for "No Change" (o meu motor repete o clique completo ao soltar) e o chord com ações de rolagem.
+Não medido: o que acontece com o original se o Default for "No Change" (o meu motor repete o clique completo ao soltar) e o chord com ações de rolagem.
 
 ## Formato do XML (só o necessário para os testes)
 - `action="28"` = Simulated Keys, `action="40"` = No Change, `action="128"` = Button Chording. O Chording grava um bloco filho:
@@ -61,4 +61,14 @@ Janela: "Button Held Time Dependent Actions" (dropdown "Button Held"). Até 3 pa
 
 XML: `action="133"` com `<timedclicks ReleaseOnUp AbortOnMove AbortOnMove2 AbortPixels="5" Time0="0" Enable0 Time1..3 Enable1..3>` e filhos `Press0` (normal) a `Press3`; cada `PressN` é uma ação comum. `AbortOnMove` = "normal click", `AbortOnMove2` = "last held" (deduzido do comportamento).
 
-Não medido: a distância exata do abort (usei 5 px somados), ações que não são teclas nos passos, 3 passos com tempos fora de ordem, Held junto com camadas.
+Não medido: ações que não são teclas nos passos, 3 passos com tempos fora de ordem, Held junto com camadas.
+
+## Distância do "mover" (Chording `UnblockMPixels` e Held `AbortPixels`)
+
+Medido com `tools/blackbox/exp_move2.py`: cursor levado ao ponto do aperto, depois **1 contagem relativa por vez**, conferindo cada posição com `GetCursorPos` (malha fechada, para a aceleração do ponteiro não distorcer).
+- Dispara quando o **deslocamento desde o ponto do aperto passa de N px** em **qualquer eixo**: limite 5 dispara em **6**, limite 10 em **11**. O limite vem do XML e é o mesmo nos dois recursos.
+- Vale nos dois sentidos (-6 também dispara). Na diagonal os eixos **não** se somam: (6,5) dispara só porque x chegou a 6.
+- É **deslocamento, não caminho**: ir e voltar 3 px dezenas de vezes (caminho enorme, deslocamento 0) nunca dispara.
+- A origem é a posição do cursor no instante do aperto (andar 4 px antes de apertar não conta).
+- Armadilhas do experimento: (1) o XMBC escolhe o perfil pela janela sob o cursor, então tudo fora da janela da sonda parece "não disparou"; (2) movimento ABSOLUTE do `SendInput` **não** conta (nem 15 px); só relativo.
+- Com a aceleração do Windows ligada, 1 contagem às vezes não move o cursor e `dx=7` andou 6 px: o XMBC mede em pixels do cursor, não em contagens do mouse.

@@ -115,7 +115,7 @@ fn handle_device(mut dev: Device, sh: Arc<Shared>) {
             // eventos hi-res duplicam o wheel; somem junto com o mapeado
             if wheel_mapped && t == EventType::RELATIVE && (c == 11 || c == 12) { continue; }
             if t == EventType::RELATIVE && (c == RelativeAxisCode::REL_X.0 || c == RelativeAxisCode::REL_Y.0) {
-                let outs = sh.eng.lock().unwrap().moved(v.unsigned_abs()); // "soltar o chord ao mover"
+                let outs = sh.eng.lock().unwrap().moved(if c == RelativeAxisCode::REL_X.0 { v } else { 0 }, if c == RelativeAxisCode::REL_Y.0 { v } else { 0 }); // "mover" do chord/held
                 if !outs.is_empty() { o.extend(to_events(&sh, outs, None)); }
                 let f = sh.eng.lock().unwrap().speed();
                 if f != 1.0 {

@@ -6,7 +6,7 @@
 - [x] Perfis por processo / título / classe, com fallback para o Default
 - [x] Camadas 1–5, próxima/anterior camada
 - [x] Ações: desativar, "mesmo que o Default", sem mudança (não interceptar)
-- [x] Cliques (esq/dir/meio/X1/X2), duplo clique, Hold Button (espelha o botão), roda e tilt
+- [x] Cliques (esq/dir/meio/X1/X2), duplo clique, roda e tilt
 - [x] Simulated Keys com os 9 modos de tempo: comportamento conferido contra o XMBC 2.20.5 em caixa-preta (`docs/xmbc-observed-behaviour.md`); Sticky Hold corrigido (desliga ao soltar)
 - [x] Tecla "tap" com intervalo entre descer e subir (3 ms pedidos; medido 15 ms na VM, o timer da VM é grosso). Teste `e2e.py`: binário antigo 0,0 ms (falha), novo passa
 - [x] Perfil pela janela **sob o cursor** (`profile_by = "cursor"` na config; padrão `focus`). Hyprland testado (`e2e_cursor.py` 4/4: foco numa janela, cursor em outra). X11 escrito, **não testado**. sway, KDE e GNOME caem em foco (sem API de janela sob o cursor)
@@ -112,3 +112,6 @@ Globais:
 - [x] Tecla simulada chega num app Wayland de verdade no Hyprland com o dispositivo virtual único (`e2e_delivery.py`); KDE e GNOME não testados
 - [ ] Pular dispositivos virtuais de terceiros ao escolher o mouse (hoje só excluo o meu pelo nome)
 - [ ] X11: foco da janela por evento em vez de `xdotool` a cada 150 ms
+- [x] Ações de mouse conferidas contra o XMBC (direto e dentro do Held): `Click` agora **espelha o botão** (antes eu fazia descer+subir ao pressionar, o que quebrava arrastar), `DoubleClickDrag` novo, Sticky desliga ao **soltar**, rolagem **repete a cada 28 ms**. `Hold` removido (era igual ao Click). `e2e_mouse_actions.py` 8/8
+- [ ] Tilt e "Scroll Window" no XMBC: sem efeito visível no hook; descobrir o que fazem
+- [ ] Transcrever os nomes das 115 ações do dropdown (códigos em `tools/blackbox/actions_map.json`) e comparar com as minhas

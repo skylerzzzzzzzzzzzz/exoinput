@@ -27,6 +27,7 @@ def _ms(n, wp, lp):
     if n >= 0:
         s = ctypes.cast(lp, ctypes.POINTER(MSLL)).contents
         name = MS.get(wp)
+        if wp in (0x20A, 0x20E): name = ("wheel %+d" if wp == 0x20A else "hwheel %+d") % ctypes.c_short(s.data >> 16).value
         if wp in (0x20B, 0x20C):
             name = ("X%d " % (s.data >> 16)) + ("down" if wp == 0x20B else "up")
         if name:

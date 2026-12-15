@@ -11,6 +11,7 @@ use xmbc_core::*;
 struct Shared { eng: Mutex<Engine>, out: Mutex<VirtualDevice>, repeat: Mutex<Option<Arc<AtomicBool>>> }
 
 const REPEAT_MS: u64 = 50; // shortcut: intervalo fixo, expor na config se precisar
+const SCROLL_REPEAT_MS: u64 = 28; // medido no XMBC: rolagem repete a cada ~28 ms enquanto o botão está preso
 const TAP_MS: u64 = 3;     // o XMBC segura a tecla ~3 ms entre descer e subir (medido); no mesmo lote, alguns jogos perdem a tecla
 
 /// Relógio único do motor (ms desde a 1ª chamada).
@@ -78,6 +79,17 @@ fn to_events(sh: &Arc<Shared>, outs: Vec<Out>, orig: Option<InputEvent>) -> Vec<
                 thread::spawn(move || while !stop.load(Ordering::Relaxed) {
                     emit_tap(&sh, &mut vec![], &keys);
                     thread::sleep(Duration::from_millis(REPEAT_MS));
+                });
+            }
+            Out::ScrollRepeat(dx, dy) => {
+                let stop = Arc::new(AtomicBool::new(false));
+                if let Some(old) = sh.repeat.lock().unwrap().replace(stop.clone()) { old.store(true, Ordering::Relaxed); }
+                let sh = sh.clone();
+                thread::spawn(move || loop { // dorme antes de emitir: um toque curto não deve gerar rolagem extra
+                    thread::sleep(Duration::from_millis(SCROLL_REPEAT_MS));
+                    if stop.load(Ordering::Relaxed) { break; }
+                    let ev: Vec<_> = [(RelativeAxisCode::REL_HWHEEL, dx), (RelativeAxisCode::REL_WHEEL, dy)].into_iter().filter(|(_, v)| *v != 0).map(|(a, v)| rel(a, v)).collect();
+                    let _ = sh.out.lock().unwrap().emit(&ev);
                 });
             }
             Out::RepeatStop => if let Some(s) = sh.repeat.lock().unwrap().take() { s.store(true, Ordering::Relaxed) },

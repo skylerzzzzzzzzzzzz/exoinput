@@ -20,8 +20,8 @@ pub fn next<T: PartialEq + Copy>(l: &[T], c: T) -> T { l[(l.iter().position(|x| 
 pub fn next_kind(a: &Action) -> Action {
     use Action::*;
     match a {
-        None => Inherit, Inherit => Disabled, Disabled => Click(Left), Click(_) => DoubleClick(Left), DoubleClick(_) => Hold(Left),
-        Hold(_) => StickyHold(Left), StickyHold(_) => Keys { keys: String::new(), timing: KeyTiming::default() },
+        None => Inherit, Inherit => Disabled, Disabled => Click(Left), Click(_) => DoubleClick(Left), DoubleClick(_) => DoubleClickDrag(Left),
+        DoubleClickDrag(_) => StickyHold(Left), StickyHold(_) => Keys { keys: String::new(), timing: KeyTiming::default() },
         // shortcut: Chord criado vazio, sub-mapa só editável no TOML
         Keys { .. } => Chord(ChordCfg::default()), Chord(_) => Held(HeldCfg::default()), Held(_) => Scroll { dx: 0, dy: -1 },
         // shortcut: Scroll fixo em dy=-1, ajustar dx/dy direto no TOML
@@ -36,7 +36,7 @@ pub fn next_param(a: &Action) -> Action {
     use Action::*;
     match a {
         Click(b) => Click(next(&BTNS, *b)), DoubleClick(b) => DoubleClick(next(&BTNS, *b)),
-        Hold(b) => Hold(next(&BTNS, *b)), StickyHold(b) => StickyHold(next(&BTNS, *b)),
+        DoubleClickDrag(b) => DoubleClickDrag(next(&BTNS, *b)), StickyHold(b) => StickyHold(next(&BTNS, *b)),
         Keys { keys, timing } => Keys { keys: keys.clone(), timing: next(&TIMINGS, *timing) },
         Slow { factor, sticky } => Slow { factor: next(&FACTORS, *factor), sticky: *sticky },
         CycleSpeed(v) => CycleSpeed(CYCLES[(CYCLES.iter().position(|c| *c == &v[..]).unwrap_or(CYCLES.len() - 1) + 1) % CYCLES.len()].to_vec()),
@@ -98,7 +98,7 @@ mod tests {
     fn kinds_cycle_and_slow() {
         let (mut a, mut n) = (Action::None, 0);
         loop { a = next_kind(&a); n += 1; if a == Action::None { break; } assert!(n < 30); }
-        assert_eq!(n, 19); // todas as variantes, de volta a None
+        assert_eq!(n, 19); // (Hold saiu, DoubleClickDrag entrou) // todas as variantes, de volta a None
         assert_eq!(next_param(&Action::Slow { factor: 0.5, sticky: true }), Action::Slow { factor: 0.25, sticky: true });
     }
 

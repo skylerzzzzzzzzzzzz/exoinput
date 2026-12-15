@@ -39,7 +39,7 @@ fn label(a: &Action) -> &'static str {
     use Action::*;
     match a {
         None => "No Change", Inherit => "Same As Default Profile", Disabled => "Disable", Keys { .. } => "Simulated Keys",
-        Chord(_) => "Button Chording", Held(_) => "Button Held", Hold(_) => "Hold Button", Click(_) => "Click", DoubleClick(_) => "Double Click",
+        Chord(_) => "Button Chording", Held(_) => "Button Held", Click(_) => "Click", DoubleClick(_) => "Double Click", DoubleClickDrag(_) => "Double Click Drag",
         StickyHold(_) => "Sticky Button (click-drag)", Scroll { .. } => "Wheel / Tilt", Slow { .. } => "Slow Down",
         CycleSpeed(_) => "Cycle Speed", Media(_) => "Media", Window(_) => "Window Operation", Layer(_) => "Go To Layer",
         NextLayer => "Next Layer", PrevLayer => "Previous Layer", Run(_) => "Run",
@@ -57,7 +57,7 @@ fn params(ui: &mut egui::Ui, id: usize, mut a: Action) -> Action {
     use Action::*;
     match &mut a {
         Keys { keys, timing } => { ui.text_edit_singleline(keys); pick(ui, (id, "t"), timing, &TIMINGS); }
-        Click(b) | DoubleClick(b) | Hold(b) | StickyHold(b) => pick(ui, (id, "b"), b, &BTNS),
+        Click(b) | DoubleClick(b) | DoubleClickDrag(b) | StickyHold(b) => pick(ui, (id, "b"), b, &BTNS),
         Scroll { dx, dy } => { ui.label("dx"); ui.add(egui::DragValue::new(dx)); ui.label("dy"); ui.add(egui::DragValue::new(dy)); }
         Slow { factor, sticky } => { ui.add(egui::DragValue::new(factor).range(0.05..=1.0).speed(0.01)); ui.checkbox(sticky, "sticky"); }
         CycleSpeed(v) => {

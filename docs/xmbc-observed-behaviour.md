@@ -72,3 +72,20 @@ Medido com `tools/blackbox/exp_move2.py`: cursor levado ao ponto do aperto, depo
 - A origem é a posição do cursor no instante do aperto (andar 4 px antes de apertar não conta).
 - Armadilhas do experimento: (1) o XMBC escolhe o perfil pela janela sob o cursor, então tudo fora da janela da sonda parece "não disparou"; (2) movimento ABSOLUTE do `SendInput` **não** conta (nem 15 px); só relativo.
 - Com a aceleração do Windows ligada, 1 contagem às vezes não move o cursor e `dx=7` andou 6 px: o XMBC mede em pixels do cursor, não em contagens do mouse.
+
+## Ações de mouse (direto no botão e dentro do Button Held)
+
+Medido com `exp_held_actions.py` e `exp_actions2.py` (X1/X2 com a ação; aperto longo e toque; mesma ação nos 3 passos do Held). Nomes e códigos conferidos pelo XML.
+
+| Ação (código) | Mapeada direto no botão | Dentro do Held |
+|---|---|---|
+| Left/Right/Middle Click, Click Button 4/5 (0, 1, 5, 119, 120) | **espelha o botão**: desce ao pressionar, sobe ao soltar (arrastar funciona) | tap entre passos: desce e sobe ao soltar. Como última: desce aos ~1510 ms e sobe ao soltar |
+| Double Click (10) | 2 cliques inteiros ao pressionar; nada ao soltar | tap: 2 cliques ao soltar. Última: 2 cliques aos ~1510 ms, nada ao soltar |
+| Double Click Drag (64) | desce, sobe, desce ao pressionar; sobe ao soltar | tap: 2 cliques ao soltar. Última: desce, sobe, desce aos ~1510 ms; sobe ao soltar |
+| Wheel Up / Down (42, 43) | 1 passo ao pressionar e **repete a cada ~28 ms** enquanto preso | tap: 1 passo ao soltar. Última: começa aos ~1510 ms e repete até soltar |
+| Sticky Left / Right (49, 50) | 1º aperto: desce ao pressionar e **fica**. Aperto seguinte: sobe ao **soltar** | tap: liga ao soltar; o seguinte desliga ao soltar. Última: liga aos ~1510 ms e fica; o seguinte desliga ao soltar (nada aos 1510) |
+| Disable (6) | nada | nada |
+
+Não observado: **Tilt Left/Right** (65, 66) e **Scroll Window Up** (67) não geraram nenhum evento no hook de baixo nível (o XMBC provavelmente manda mensagem direta à janela). Não sei o que fazem na prática; o meu motor trata tilt como roda horizontal.
+O dropdown tem **115 ações** (códigos 0–139 com lacunas). Os códigos estão em `tools/blackbox/actions_map.json`, mas só os nomes acima foram conferidos por comportamento; o resto da lista ainda não foi transcrito.
+Linha solta sem explicação: num teste de Sticky dentro do Held apareceu um `L down` em 0 ms que não pude atribuir (suspeita: contaminação do meu próprio clique de limpeza).

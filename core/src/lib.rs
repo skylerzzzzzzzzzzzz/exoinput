@@ -92,11 +92,11 @@ pub enum Action {
     Keys { keys: String, #[serde(default)] timing: KeyTiming },   // ex.: "ctrl+c"
     Chord(ChordCfg),            // enquanto este botão está preso, outro botão usa `map`
     Held(HeldCfg),              // "Button Held": ação diferente conforme quanto tempo o botão ficou preso
-    Hold(Button),               // "Button Held": espelha o botão (desce/sobe junto)
-    Click(Button),              // clique completo (Left/Right/Middle/X1/X2)
-    DoubleClick(Button),
-    StickyHold(Button),         // "Sticky Left Button [Click-Drag]": 1º aperto segura, 2º solta
-    Scroll { dx: i32, dy: i32 },// roda e tilt
+    Click(Button),              // "Left Click" etc.: ESPELHA o botão (desce ao pressionar, sobe ao soltar), como o XMBC
+    DoubleClick(Button),        // dois cliques completos ao pressionar; nada ao soltar
+    DoubleClickDrag(Button),    // desce, sobe, desce ao pressionar; sobe ao soltar
+    StickyHold(Button),         // "Sticky Left Button [Click-Drag]": liga ao pressionar, desliga ao SOLTAR o aperto seguinte
+    Scroll { dx: i32, dy: i32 },// roda e tilt; repete a cada SCROLL_REPEAT_MS enquanto preso
     Slow { factor: f32, #[serde(default)] sticky: bool }, // reduz velocidade do cursor
     CycleSpeed(Vec<f32>),       // alterna entre fatores de velocidade
     Media(MediaKey),
@@ -121,6 +121,7 @@ pub enum Out {
     RepeatStart(String), RepeatStop,
     Media(MediaKey), Window(WindowOp),
     Scroll(i32, i32),
+    ScrollRepeat(i32, i32),     // repete a rolagem até RepeatStop
     Run(String),
 }
 
@@ -315,11 +316,12 @@ impl Engine {
         match a {
             None => vec![Out::Pass],
             Inherit | Disabled | Chord(_) | Held(_) => vec![],
-            Click(t) => vec![Out::Btn(*t, true), Out::Btn(*t, false)],
+            Click(t) => vec![Out::Btn(*t, true)],
             DoubleClick(t) => vec![Out::Btn(*t, true), Out::Btn(*t, false), Out::Btn(*t, true), Out::Btn(*t, false)],
-            Hold(t) => vec![Out::Btn(*t, true)],
-            StickyHold(t) => vec![Out::Btn(*t, self.toggle(b))],
-            Scroll { dx, dy } => vec![Out::Scroll(*dx, *dy)],
+            DoubleClickDrag(t) => vec![Out::Btn(*t, true), Out::Btn(*t, false), Out::Btn(*t, true)],
+            StickyHold(t) => if self.toggle(b) { vec![Out::Btn(*t, true)] } else { vec![] }, // desliga ao SOLTAR (medido no XMBC)
+            // shortcut: usa o mesmo slot de repeat das teclas; soltar um botão com Scroll para qualquer repeat. Tilt repete? não medido.
+            Scroll { dx, dy } => vec![Out::Scroll(*dx, *dy), Out::ScrollRepeat(*dx, *dy)],
             Media(m) => vec![Out::Media(*m)],
             Window(w) => vec![Out::Window(*w)],
             Run(c) => vec![Out::Run(c.clone())],
@@ -352,7 +354,9 @@ impl Engine {
         use Action::*;
         match a {
             None => vec![Out::Pass],
-            Hold(t) => vec![Out::Btn(*t, false)],
+            Click(t) | DoubleClickDrag(t) => vec![Out::Btn(*t, false)],
+            StickyHold(t) if !self.sticky.contains(&b) => vec![Out::Btn(*t, false)], // acabou de desligar
+            Scroll { .. } => vec![Out::RepeatStop],
             Slow { sticky: false, .. } => { self.slow = Option::None; vec![] }
             Keys { keys, timing } => match timing {
                 KeyTiming::Released | KeyTiming::ReleasedThread | KeyTiming::Both => vec![Out::Tap(keys.clone())],
@@ -409,12 +413,12 @@ Middle = "PrevLayer"
         assert_eq!(e.handle(X1, true), vec![Out::Tap("alt+left".into())]);
         e.handle(X1, false);
         // Inherit -> pega o mapeamento do Default
-        assert_eq!(e.handle(X2, true), vec![Out::Btn(Middle, true), Out::Btn(Middle, false)]);
-        e.handle(X2, false);
+        assert_eq!(e.handle(X2, true), vec![Out::Btn(Middle, true)]);
+        assert_eq!(e.handle(X2, false), vec![Out::Btn(Middle, false)]);
         assert_eq!(press_release(&mut e, Middle).0, vec![]);
         assert_eq!(e.layer, 2);
-        assert_eq!(e.handle(X1, true), vec![Out::Btn(Right, true), Out::Btn(Right, false)]);
-        e.handle(X1, false);
+        assert_eq!(e.handle(X1, true), vec![Out::Btn(Right, true)]);
+        assert_eq!(e.handle(X1, false), vec![Out::Btn(Right, false)]);
         press_release(&mut e, Middle); // PrevLayer
         assert_eq!(e.layer, 1);
         assert_eq!(press_release(&mut e, Left), (vec![Out::Pass], vec![Out::Pass]));
@@ -443,7 +447,8 @@ Middle = "PrevLayer"
         assert_eq!(e.handle(X1, false), vec![Out::KeyUp("a".into())]);    // sobe ao soltar (comportamento medido no XMBC)
         let mut e = one(Action::StickyHold(Left)); // click-drag
         assert_eq!(e.handle(X1, true), vec![Out::Btn(Left, true)]); e.handle(X1, false);
-        assert_eq!(e.handle(X1, true), vec![Out::Btn(Left, false)]);
+        assert_eq!(e.handle(X1, true), vec![]);                           // 2º aperto: ainda segurada
+        assert_eq!(e.handle(X1, false), vec![Out::Btn(Left, false)]);     // desliga ao soltar
         let mut e = one(keys("a", KeyTiming::StickyRepeat));
         assert_eq!(e.handle(X1, true), vec![Out::RepeatStart("a".into())]); e.handle(X1, false);
         assert_eq!(e.handle(X1, true), vec![Out::RepeatStop]);
@@ -451,12 +456,12 @@ Middle = "PrevLayer"
 
     #[test]
     fn hold_and_chord() {
-        let mut e = one(Action::Hold(Left));
+        let mut e = one(Action::Click(Left));        // espelha o botão: arrastar funciona
         assert_eq!(press_release(&mut e, X1), (vec![Out::Btn(Left, true)], vec![Out::Btn(Left, false)]));
         let mut e = one(Action::Chord(chord(|_| {})));
         assert_eq!(e.handle(X1, true), vec![]);
-        assert_eq!(e.handle(Left, true), vec![Out::Btn(Right, true), Out::Btn(Right, false)]);
-        e.handle(Left, false);
+        assert_eq!(e.handle(Left, true), vec![Out::Btn(Right, true)]);
+        assert_eq!(e.handle(Left, false), vec![Out::Btn(Right, false)]);
         assert_eq!(e.handle(Right, true), vec![Out::Pass]); // sem entrada no chord
         e.handle(Right, false);
         assert_eq!(e.handle(X1, false), vec![]);            // chord usado: soltar não roda o default
@@ -519,8 +524,8 @@ Middle = "PrevLayer"
         assert_eq!(e.handle(X1, true), tap_b());
         assert_eq!(e.moved(50, 0), vec![]);                         // mover não mata o chord neste modo
         assert_eq!(e.tick(5000), vec![]);
-        assert_eq!(e.handle(Left, true), vec![Out::Btn(Right, true), Out::Btn(Right, false)]);
-        e.handle(Left, false);
+        assert_eq!(e.handle(Left, true), vec![Out::Btn(Right, true)]);
+        assert_eq!(e.handle(Left, false), vec![Out::Btn(Right, false)]);
         assert_eq!(e.handle(X1, false), vec![]);
     }
 
@@ -618,6 +623,45 @@ Middle = "PrevLayer"
         assert_eq!(held_for(&mut e, 1200), (vec![], tap("a")));
         let mut e = one(Action::Held(HeldCfg::default()));
         assert_eq!(held_for(&mut e, 50), (vec![], vec![Out::Btn(X1, true), Out::Btn(X1, false)]));
+    }
+
+    #[test]
+    fn mouse_actions_match_xmbc() {                              // medido: exp_held_actions.py / exp_actions2.py
+        let mut e = one(Action::DoubleClick(Left));
+        assert_eq!(press_release(&mut e, X1), (vec![Out::Btn(Left, true), Out::Btn(Left, false), Out::Btn(Left, true), Out::Btn(Left, false)], vec![]));
+        let mut e = one(Action::DoubleClickDrag(Left));
+        assert_eq!(press_release(&mut e, X1), (vec![Out::Btn(Left, true), Out::Btn(Left, false), Out::Btn(Left, true)], vec![Out::Btn(Left, false)]));
+        let mut e = one(Action::Scroll { dx: 0, dy: 1 });
+        assert_eq!(press_release(&mut e, X1), (vec![Out::Scroll(0, 1), Out::ScrollRepeat(0, 1)], vec![Out::RepeatStop]));
+    }
+
+    #[test]
+    fn held_with_mouse_actions() {
+        // clique como ÚLTIMA ação: desce ao atingir o tempo, sobe ao soltar; como tap (entre passos): desce e sobe ao soltar
+        let c = |a: Action| Action::Held(HeldCfg { steps: vec![HeldStep { ms: 500, action: a.clone() }, HeldStep { ms: 1500, action: a }], ..Default::default() });
+        let mut e = one(c(Action::Click(Left)));
+        e.tick(0); e.handle(X1, true);
+        assert_eq!(e.tick(1510), vec![Out::Btn(Left, true)]);
+        assert_eq!(e.handle(X1, false), vec![Out::Btn(Left, false)]);
+        let mut e = one(c(Action::Click(Left)));
+        assert_eq!(held_for(&mut e, 700), (vec![], vec![Out::Btn(Left, true), Out::Btn(Left, false)]));
+        // duplo clique como última: 4 eventos ao atingir o tempo; nada ao soltar
+        let mut e = one(c(Action::DoubleClick(Left)));
+        e.tick(0); e.handle(X1, true);
+        assert_eq!(e.tick(1510).len(), 4);
+        assert_eq!(e.handle(X1, false), vec![]);
+        // sticky dentro do held: liga ao atingir o tempo e FICA ligado depois de soltar; o aperto seguinte desliga ao soltar
+        let mut e = one(c(Action::StickyHold(Left)));
+        e.tick(0); e.handle(X1, true);
+        assert_eq!(e.tick(1510), vec![Out::Btn(Left, true)]);
+        assert_eq!(e.handle(X1, false), vec![]);
+        e.tick(5000); e.handle(X1, true);
+        assert_eq!(e.tick(6510), vec![]);
+        assert_eq!(e.handle(X1, false), vec![Out::Btn(Left, false)]);
+        // tap de sticky: liga ao soltar; o seguinte desliga
+        let mut e = one(c(Action::StickyHold(Left)));
+        assert_eq!(held_for(&mut e, 700), (vec![], vec![Out::Btn(Left, true)]));
+        assert_eq!(held_for(&mut e, 700), (vec![], vec![Out::Btn(Left, false)]));
     }
 
     #[test]

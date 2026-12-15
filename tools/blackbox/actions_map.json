@@ -1,0 +1,465 @@
+{
+"descricao": "posicao no dropdown de Mouse Button 4 (Default) -> codigo action= gravado no XML",
+"itens": [
+{
+"pos": 0,
+"codigo": 40
+},
+{
+"pos": 1,
+"codigo": 6
+},
+{
+"pos": 2,
+"codigo": 28
+},
+{
+"pos": 3,
+"codigo": 128
+},
+{
+"pos": 0,
+"codigo": 133
+},
+{
+"pos": 1,
+"codigo": 0
+},
+{
+"pos": 2,
+"codigo": 1
+},
+{
+"pos": 3,
+"codigo": 5
+},
+{
+"pos": 4,
+"codigo": 119
+},
+{
+"pos": 5,
+"codigo": 120
+},
+{
+"pos": 6,
+"codigo": 65
+},
+{
+"pos": 7,
+"codigo": 66
+},
+{
+"pos": 8,
+"codigo": 42
+},
+{
+"pos": 9,
+"codigo": 43
+},
+{
+"pos": 10,
+"codigo": 10
+},
+{
+"pos": 11,
+"codigo": 136
+},
+{
+"pos": 12,
+"codigo": 137
+},
+{
+"pos": 13,
+"codigo": 138
+},
+{
+"pos": 14,
+"codigo": 49
+},
+{
+"pos": 15,
+"codigo": 78
+},
+{
+"pos": 16,
+"codigo": 79
+},
+{
+"pos": 17,
+"codigo": 50
+},
+{
+"pos": 18,
+"codigo": 51
+},
+{
+"pos": 19,
+"codigo": 75
+},
+{
+"pos": 20,
+"codigo": 76
+},
+{
+"pos": 21,
+"codigo": 64
+},
+{
+"pos": 22,
+"codigo": 67
+},
+{
+"pos": 23,
+"codigo": 68
+},
+{
+"pos": 24,
+"codigo": 69
+},
+{
+"pos": 25,
+"codigo": 70
+},
+{
+"pos": 26,
+"codigo": 77
+},
+{
+"pos": 27,
+"codigo": 129
+},
+{
+"pos": 28,
+"codigo": 130
+},
+{
+"pos": 29,
+"codigo": 131
+},
+{
+"pos": 30,
+"codigo": 132
+},
+{
+"pos": 31,
+"codigo": 73
+},
+{
+"pos": 32,
+"codigo": 72
+},
+{
+"pos": 33,
+"codigo": 92
+},
+{
+"pos": 34,
+"codigo": 93
+},
+{
+"pos": 35,
+"codigo": 9
+},
+{
+"pos": 36,
+"codigo": 8
+},
+{
+"pos": 37,
+"codigo": 16
+},
+{
+"pos": 38,
+"codigo": 127
+},
+{
+"pos": 39,
+"codigo": 11
+},
+{
+"pos": 40,
+"codigo": 33
+},
+{
+"pos": 41,
+"codigo": 34
+},
+{
+"pos": 42,
+"codigo": 46
+},
+{
+"pos": 43,
+"codigo": 47
+},
+{
+"pos": 44,
+"codigo": 139
+},
+{
+"pos": 45,
+"codigo": 45
+},
+{
+"pos": 46,
+"codigo": 44
+},
+{
+"pos": 47,
+"codigo": 2
+},
+{
+"pos": 48,
+"codigo": 71
+},
+{
+"pos": 49,
+"codigo": 18
+},
+{
+"pos": 50,
+"codigo": 81
+},
+{
+"pos": 51,
+"codigo": 98
+},
+{
+"pos": 52,
+"codigo": 99
+},
+{
+"pos": 53,
+"codigo": 100
+},
+{
+"pos": 54,
+"codigo": 101
+},
+{
+"pos": 55,
+"codigo": 29
+},
+{
+"pos": 56,
+"codigo": 83
+},
+{
+"pos": 57,
+"codigo": 91
+},
+{
+"pos": 58,
+"codigo": 117
+},
+{
+"pos": 59,
+"codigo": 118
+},
+{
+"pos": 60,
+"codigo": 85
+},
+{
+"pos": 61,
+"codigo": 86
+},
+{
+"pos": 62,
+"codigo": 21
+},
+{
+"pos": 63,
+"codigo": 22
+},
+{
+"pos": 64,
+"codigo": 20
+},
+{
+"pos": 65,
+"codigo": 26
+},
+{
+"pos": 66,
+"codigo": 25
+},
+{
+"pos": 67,
+"codigo": 24
+},
+{
+"pos": 68,
+"codigo": 23
+},
+{
+"pos": 69,
+"codigo": 3
+},
+{
+"pos": 70,
+"codigo": 4
+},
+{
+"pos": 71,
+"codigo": 36
+},
+{
+"pos": 72,
+"codigo": 37
+},
+{
+"pos": 73,
+"codigo": 39
+},
+{
+"pos": 74,
+"codigo": 38
+},
+{
+"pos": 75,
+"codigo": 19
+},
+{
+"pos": 76,
+"codigo": 17
+},
+{
+"pos": 77,
+"codigo": 14
+},
+{
+"pos": 78,
+"codigo": 15
+},
+{
+"pos": 79,
+"codigo": 7
+},
+{
+"pos": 80,
+"codigo": 12
+},
+{
+"pos": 81,
+"codigo": 13
+},
+{
+"pos": 82,
+"codigo": 32
+},
+{
+"pos": 83,
+"codigo": 134
+},
+{
+"pos": 84,
+"codigo": 135
+},
+{
+"pos": 85,
+"codigo": 41
+},
+{
+"pos": 86,
+"codigo": 30
+},
+{
+"pos": 87,
+"codigo": 35
+},
+{
+"pos": 88,
+"codigo": 27
+},
+{
+"pos": 89,
+"codigo": 59
+},
+{
+"pos": 90,
+"codigo": 60
+},
+{
+"pos": 91,
+"codigo": 61
+},
+{
+"pos": 92,
+"codigo": 62
+},
+{
+"pos": 93,
+"codigo": 63
+},
+{
+"pos": 94,
+"codigo": 31
+},
+{
+"pos": 95,
+"codigo": 94
+},
+{
+"pos": 96,
+"codigo": 95
+},
+{
+"pos": 97,
+"codigo": 96
+},
+{
+"pos": 98,
+"codigo": 97
+},
+{
+"pos": 99,
+"codigo": 52
+},
+{
+"pos": 100,
+"codigo": 53
+},
+{
+"pos": 101,
+"codigo": 54
+},
+{
+"pos": 102,
+"codigo": 55
+},
+{
+"pos": 103,
+"codigo": 56
+},
+{
+"pos": 104,
+"codigo": 57
+},
+{
+"pos": 105,
+"codigo": 58
+},
+{
+"pos": 106,
+"codigo": 102
+},
+{
+"pos": 107,
+"codigo": 103
+},
+{
+"pos": 108,
+"codigo": 104
+},
+{
+"pos": 109,
+"codigo": 105
+},
+{
+"pos": 110,
+"codigo": 106
+}
+]
+}

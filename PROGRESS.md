@@ -27,7 +27,8 @@
 - [x] Teste ponta a ponta (`linux/tests/e2e.py`, 7/7 na VM Ubuntu e na VM Arch)
 - [x] Perfil por janela: GNOME Wayland (extensão, testado), com e sem app em foco
 - [x] Perfil por janela: KDE Wayland (`kdotool`) e Hyprland (`hyprctl`), testados na VM Arch (e2e_focus 2/2 cada)
-- [~] Perfil por janela: X11 (`xdotool`) e sway (VM Arch não tem)
+- [x] Perfil por janela no **X11** testado de verdade (Xvfb + openbox + xterm, `e2e_focus.py` 2/2). Achou e corrigiu um bug: sem janela em foco, o daemon mantinha o perfil da janela anterior; agora vale o Default
+- [~] Perfil por janela: sway (nunca rodou numa sessão real)
 - [~] Repeat e slow down com eventos reais (só testados no `core`)
 - [ ] Ações de janela via IPC do compositor (hoje são atalhos GNOME/KDE)
 - [ ] Intervalo do repeat configurável (fixo em 50 ms)
@@ -108,6 +109,6 @@ Globais:
 - Ações exclusivas do Windows (Charms Bar, Cortana, Flip 3D, Metro Snap, Magnifier, RDP, hook timeout).
 
 ## Ideias a checar (vindas da leitura do XMBC-Linux, ver docs/reference-xmbc-linux-notes.md)
-- [ ] Conferir em Hyprland/KDE se uma tecla simulada pelo daemon chega num app (hoje só leio a saída do uinput); se não chegar, separar um dispositivo virtual de teclado
+- [x] Tecla simulada chega num app Wayland de verdade no Hyprland com o dispositivo virtual único (`e2e_delivery.py`); KDE e GNOME não testados
 - [ ] Pular dispositivos virtuais de terceiros ao escolher o mouse (hoje só excluo o meu pelo nome)
 - [ ] X11: foco da janela por evento em vez de `xdotool` a cada 150 ms

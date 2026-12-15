@@ -148,7 +148,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let by = sh.eng.lock().unwrap().cfg.profile_by;
     thread::spawn(move || loop {
         let w = if by == ProfileBy::Cursor { watcher::at_cursor() } else { watcher::focused() };
-        if let Some(w) = w { s2.eng.lock().unwrap().set_window(w); }
+        // sem janela em foco (ou foco ilegível) = perfil Default; manter o da janela anterior deixava o perfil de um app já fechado valendo
+        s2.eng.lock().unwrap().set_window(w.unwrap_or_default());
         thread::sleep(Duration::from_millis(150));
     });
 

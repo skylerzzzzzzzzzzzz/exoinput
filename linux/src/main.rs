@@ -11,6 +11,16 @@ use xmbc_core::*;
 struct Shared { eng: Mutex<Engine>, out: Mutex<VirtualDevice>, repeat: Mutex<Option<Arc<AtomicBool>>> }
 
 const REPEAT_MS: u64 = 50; // shortcut: intervalo fixo, expor na config se precisar
+const TAP_MS: u64 = 3;     // o XMBC segura a tecla ~3 ms entre descer e subir (medido); no mesmo lote, alguns jogos perdem a tecla
+
+/// Tap com pausa entre descer e subir. Esvazia `pending` antes para manter a ordem dos eventos.
+fn emit_tap(sh: &Shared, pending: &mut Vec<InputEvent>, keys: &[KeyCode]) {
+    let mut out = sh.out.lock().unwrap();
+    let _ = out.emit(&[std::mem::take(pending), down(keys)].concat());
+    drop(out);
+    thread::sleep(Duration::from_millis(TAP_MS));
+    let _ = sh.out.lock().unwrap().emit(&up(keys));
+}
 
 fn btn_code(b: Button) -> Option<KeyCode> {
     Some(match b { Button::Left => KeyCode::BTN_LEFT, Button::Right => KeyCode::BTN_RIGHT, Button::Middle => KeyCode::BTN_MIDDLE,
@@ -34,7 +44,6 @@ fn parse_keys(s: &str) -> Vec<KeyCode> {
 fn k(c: KeyCode, v: i32) -> InputEvent { InputEvent::new(EventType::KEY.0, c.0, v) }
 fn down(keys: &[KeyCode]) -> Vec<InputEvent> { keys.iter().map(|c| k(*c, 1)).collect() }
 fn up(keys: &[KeyCode]) -> Vec<InputEvent> { keys.iter().rev().map(|c| k(*c, 0)).collect() }
-fn tap(keys: &[KeyCode]) -> Vec<InputEvent> { [down(keys), up(keys)].concat() }
 fn rel(a: RelativeAxisCode, v: i32) -> InputEvent { InputEvent::new(EventType::RELATIVE.0, a.0, v) }
 
 /// Traduz as primitivas do motor em eventos uinput. `orig` é o evento original (para `Out::Pass`).
@@ -44,15 +53,15 @@ fn to_events(sh: &Arc<Shared>, outs: Vec<Out>, orig: Option<InputEvent>) -> Vec<
         match out {
             Out::Pass => o.extend(orig),
             Out::Btn(b, d) => o.extend(btn_code(b).map(|c| k(c, d as i32))),
-            Out::Tap(s) => o.extend(tap(&parse_keys(&s))),
+            Out::Tap(s) => emit_tap(sh, &mut o, &parse_keys(&s)),
             Out::KeyDown(s) => o.extend(down(&parse_keys(&s))),
             Out::KeyUp(s) => o.extend(up(&parse_keys(&s))),
-            Out::Media(m) => o.extend(tap(&[match m { MediaKey::VolUp => KeyCode::KEY_VOLUMEUP, MediaKey::VolDown => KeyCode::KEY_VOLUMEDOWN,
+            Out::Media(m) => emit_tap(sh, &mut o, &[match m { MediaKey::VolUp => KeyCode::KEY_VOLUMEUP, MediaKey::VolDown => KeyCode::KEY_VOLUMEDOWN,
                 MediaKey::Mute => KeyCode::KEY_MUTE, MediaKey::PlayPause => KeyCode::KEY_PLAYPAUSE, MediaKey::Next => KeyCode::KEY_NEXTSONG,
-                MediaKey::Prev => KeyCode::KEY_PREVIOUSSONG }])),
+                MediaKey::Prev => KeyCode::KEY_PREVIOUSSONG }]),
             // shortcut: atalhos padrão GNOME/KDE; trocar por IPC do compositor se o seu usar outros.
-            Out::Window(w) => o.extend(tap(&parse_keys(match w { WindowOp::Close => "alt+f4", WindowOp::Maximize => "super+up",
-                WindowOp::Minimize => "super+h", WindowOp::AlwaysOnTop => "alt+space" }))),
+            Out::Window(w) => emit_tap(sh, &mut o, &parse_keys(match w { WindowOp::Close => "alt+f4", WindowOp::Maximize => "super+up",
+                WindowOp::Minimize => "super+h", WindowOp::AlwaysOnTop => "alt+space" })),
             Out::Scroll(dx, dy) => o.extend([(RelativeAxisCode::REL_HWHEEL, dx), (RelativeAxisCode::REL_WHEEL, dy)].into_iter()
                 .filter(|(_, v)| *v != 0).map(|(a, v)| rel(a, v))),
             Out::Run(cmd) => { let _ = std::process::Command::new("sh").arg("-c").arg(cmd).spawn(); }
@@ -61,7 +70,7 @@ fn to_events(sh: &Arc<Shared>, outs: Vec<Out>, orig: Option<InputEvent>) -> Vec<
                 if let Some(old) = sh.repeat.lock().unwrap().replace(stop.clone()) { old.store(true, Ordering::Relaxed); }
                 let (sh, keys) = (sh.clone(), parse_keys(&s));
                 thread::spawn(move || while !stop.load(Ordering::Relaxed) {
-                    let _ = sh.out.lock().unwrap().emit(&tap(&keys));
+                    emit_tap(&sh, &mut vec![], &keys);
                     thread::sleep(Duration::from_millis(REPEAT_MS));
                 });
             }
@@ -128,8 +137,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let sh = Arc::new(Shared { eng: Mutex::new(Engine::new(cfg)), out: Mutex::new(out), repeat: Mutex::new(None) });
 
     let s2 = sh.clone();
+    let by = sh.eng.lock().unwrap().cfg.profile_by;
     thread::spawn(move || loop {
-        if let Some(w) = watcher::focused() { s2.eng.lock().unwrap().set_window(w); }
+        let w = if by == ProfileBy::Cursor { watcher::at_cursor() } else { watcher::focused() };
+        if let Some(w) = w { s2.eng.lock().unwrap().set_window(w); }
         thread::sleep(Duration::from_millis(150));
     });
 

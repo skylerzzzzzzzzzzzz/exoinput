@@ -92,8 +92,18 @@ pub struct Profile {
     #[serde(default)] pub layers: Vec<HashMap<Button, Action>>,
 }
 
+/// Que janela escolhe o perfil. O XMBC original usa a janela sob o cursor; foco é o padrão aqui porque
+/// nem todo compositor Wayland diz qual janela está sob o cursor (hoje: X11 e Hyprland; os outros caem em foco).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProfileBy { #[default] Focus, Cursor }
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct Config { pub default: Profile, #[serde(default)] pub profiles: Vec<Profile> }
+pub struct Config {
+    pub default: Profile,
+    #[serde(default)] pub profiles: Vec<Profile>,
+    #[serde(default)] pub profile_by: ProfileBy,
+}
 
 impl Config {
     pub fn from_toml(s: &str) -> Result<Self, toml::de::Error> { toml::from_str(s) }
@@ -313,6 +323,13 @@ Middle = "PrevLayer"
         let mut e = one(Action::CycleSpeed(vec![1.0, 0.5, 0.25]));
         press_release(&mut e, X1); assert_eq!(e.speed(), 0.5);
         press_release(&mut e, X1); press_release(&mut e, X1); assert_eq!(e.speed(), 1.0);
+    }
+
+    #[test]
+    fn profile_by_parses() {
+        assert_eq!(Config::from_toml("profile_by = \"cursor\"\n[default]\nname = \"D\"").unwrap().profile_by, ProfileBy::Cursor);
+        assert_eq!(Config::from_toml("[default]\nname = \"D\"").unwrap().profile_by, ProfileBy::Focus); // padrão
+        assert!(Config::from_toml("profile_by = \"mouse\"\n[default]\nname = \"D\"").is_err());
     }
 
     #[test]

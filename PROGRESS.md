@@ -8,8 +8,9 @@
 - [x] Ações: desativar, "mesmo que o Default", sem mudança (não interceptar)
 - [x] Cliques (esq/dir/meio/X1/X2), duplo clique, Button Held, roda e tilt
 - [x] Simulated Keys com os 9 modos de tempo: comportamento conferido contra o XMBC 2.20.5 em caixa-preta (`docs/xmbc-observed-behaviour.md`); Sticky Hold corrigido (desliga ao soltar)
-- [ ] Tecla "tap" com ~3 ms entre descer e subir (o XMBC faz; o meu manda no mesmo lote, jogos podem perder)
-- [ ] Perfil pela janela **sob o cursor** (é o que o XMBC faz); hoje é pela janela em foco
+- [x] Tecla "tap" com intervalo entre descer e subir (3 ms pedidos; medido 15 ms na VM, o timer da VM é grosso). Teste `e2e.py`: binário antigo 0,0 ms (falha), novo passa
+- [x] Perfil pela janela **sob o cursor** (`profile_by = "cursor"` na config; padrão `focus`). Hyprland testado (`e2e_cursor.py` 4/4: foco numa janela, cursor em outra). X11 escrito, **não testado**. sway, KDE e GNOME caem em foco (sem API de janela sob o cursor)
+- [ ] `profile_by` na TUI e na GUI (hoje só no TOML)
 - [x] Button Chording (sub-mapa)
 - [x] Sticky (click-drag, teclas presas, repeat)
 - [x] Slow down cursor (pressionado / sticky) e Cycle speed

@@ -31,6 +31,12 @@ def events():
         got += [(ev.code, ev.value) for ev in out.read() if ev.type == e.EV_KEY]
     return got
 
+def events_ts():
+    got = []
+    while select.select([out.fd], [], [], 0.4)[0]:
+        got += [(ev.code, ev.value, ev.timestamp()) for ev in out.read() if ev.type == e.EV_KEY]
+    return got
+
 def click(btn):
     fake.write(e.EV_KEY, btn, 1); fake.syn(); fake.write(e.EV_KEY, btn, 0); fake.syn()
 
@@ -42,6 +48,9 @@ def check(name, got, want):
 r = []
 click(e.BTN_LEFT);  r.append(check("passthrough left", events(), [(e.BTN_LEFT, 1), (e.BTN_LEFT, 0)]))
 click(e.BTN_SIDE);  r.append(check("X1 -> ctrl+c", events(), [(e.KEY_LEFTCTRL, 1), (e.KEY_C, 1), (e.KEY_C, 0), (e.KEY_LEFTCTRL, 0)]))
+click(e.BTN_SIDE);  ts = {(c, v): t for c, v, t in events_ts()}
+gap = (ts[(e.KEY_C, 0)] - ts[(e.KEY_C, 1)]) * 1000
+r.append(check("tap segura a tecla >= 2 ms (%.1f ms)" % gap, gap >= 2, True))
 click(e.BTN_EXTRA); r.append(check("X2 disabled", events(), []))
 click(e.BTN_RIGHT); r.append(check("Right During -> a", events(), [(e.KEY_A, 1), (e.KEY_A, 0)]))
 fake.write(e.EV_REL, e.REL_WHEEL, 1); fake.syn()

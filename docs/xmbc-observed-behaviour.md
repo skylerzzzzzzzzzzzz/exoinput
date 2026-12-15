@@ -19,7 +19,7 @@ perfil de teste só para `python.exe`. Nenhum binário do XMBC foi lido ou decom
 
 ## Outras observações
 - No XML, `keyaction` é o número do método menos 1 (0..8) e `keyrepeat` é o intervalo do repeat em ms.
-- Um "tap" do XMBC mantém a tecla ~2–3 ms entre descer e subir. O meu daemon Linux manda descer e subir no mesmo lote (0 ms): alguns jogos podem perder. Ver `PROGRESS.md`.
-- **O perfil é escolhido pela janela sob o cursor**, não pela janela em foco (a sonda só funcionou depois de pôr o cursor em cima da janela dela). No meu daemon é pela janela em foco. Ver `PROGRESS.md`.
+- Um "tap" do XMBC mantém a tecla ~3 ms entre descer e subir. O daemon Linux agora também espera entre descer e subir (`TAP_MS`).
+- **O perfil é escolhido pela janela sob o cursor**, não pela janela em foco (a sonda só funcionou depois de pôr o cursor em cima da janela dela). O daemon tem `profile_by = "cursor"` para isso (padrão `focus`).
 - Logo depois de abrir, o XMBC leva um instante para ativar o perfil (a 1ª rodada saiu vazia).
 - Rodando sem admin ele roda em integridade média e funciona na janela da sonda.

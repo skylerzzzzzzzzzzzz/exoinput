@@ -49,5 +49,43 @@
 - [ ] Testar na GUI: seletor de app, Adicionar/Excluir perfil, Salvar/Carregar (só olhei, não cliquei)
 - [ ] Popup do dropdown de ações: conferir contraste depois da correção
 
+## Paridade com o XMBC 2.20 (fonte: manual e arquivo de idioma da instalação do usuário; só textos, nenhum código)
+
+Correções ao que eu tinha dito antes:
+- XMBC tem **10 camadas**, não 5 (`Layer 1..10`).
+- O "Button Held" do XMBC é **ação por tempo**: até 3 ações em tempos diferentes, com "segurar a última até soltar" e "cancelar se mover o mouse". Meu `Hold(Button)` é outra coisa (espelha um botão) e **não** cobre isso.
+- Macros: o XMBC usa tags `{CTRL}{APPS}`, `{WAIT:n}`, `{HOLD:n}`, `{LMB}`, `{MXSET:n}`, `{LAYER:next}`, `{RUN:app}`... Hoje só existe `ctrl+c`.
+
+Ações (a lista inteira tem 135 itens; Windows-only como Charms Bar, Cortana, Flip 3D ficam de fora):
+- [x] No Change, Same As Default, Disable, cliques 1–5, Double Click, roda/tilt, Sticky left/right/middle/4/5, camada N/próxima/anterior, mídia, Run, Slow down (pressed/sticky), Cycle speed, Simulated Keys (9 métodos), Button Chording
+- [ ] Button Held (ação por tempo, até 3)
+- [ ] Double Click Drag; Sticky Left Button X-Axis / Y-Axis
+- [ ] Change Movement to Scroll (8 variações: sticky, invertido, travar eixo, ação sem movimento)
+- [ ] Scroll Window Up/Down/Left/Right
+- [ ] Lock Mouse X/Y-Axis (pressed/toggle)
+- [ ] Drag to Move Window / Drag to Size Window
+- [ ] Layer Modifier Revert; Same As Layer 1; 10 camadas
+- [ ] Atalhos de sistema que têm equivalente no Linux: copiar/colar/cortar/desfazer/refazer, Next/Previous Window, Alt-Tab, Show Desktop, Snap Window (4 lados), Maximize/Minimize/Restore/Close, Virtual Desktop (novo/fechar/esq/dir), Print Screen, Lock Workstation, Screensaver, Monitor power saving, Brilho +/-, Abrir navegador/e-mail/arquivos, Search Selected Text, Web Search Selected Text, Open Emoji Keyboard
+- [ ] Chording: "Unblock after N ms" e "Unblock when the cursor moves" (4 px), bloquear ou deixar passar o botão original
+
+Simulated Keys:
+- [ ] Bloquear ou passar o botão original; randomizar o delay do repeat em 10%; delay do repeat configurável (0 = taxa do sistema); "só enviar se o processo do perfil está ativo"
+- [ ] Tags: `{WAIT}`, `{HOLD}`, `{LMB}/{RMB}/{MMB}` (D/U), `{MWUP}/{MWDN}`, `{TILTL}/{TILTR}`, posição do cursor (`{MXSET}`, `{MXADD}`, `{PXSET}`...), `{CB:texto}` (colar), `{RUN:}`, `{KILL:}`, `{LAYER:}`, `{ACTIVATE}`, mídia, `{SC:n}`/`{VKC:n}`
+
+Perfis:
+- [ ] Vários processos num perfil (`a||b`), regex em título/classe, "só se não tiver janela pai"
+- [ ] Região da janela (quadrantes ou retângulo) e troca de perfil ao mover o mouse (perfil pela janela sob o cursor, não pela em foco)
+- [ ] Ativar/desativar perfil (checkbox), copiar perfil, importar/exportar (`.xmbcs`)
+- [ ] Opções por perfil: inverter rolagem vertical/horizontal, linhas por rolagem, rolar por página, rolagem da janela sob o cursor, método de rolagem avançado, velocidade do mouse, trocar botão primário/secundário, ativar janela ao passar o mouse, prender o cursor na janela, travar eixos, ignorar repetição do tilt, trocar cursor com o perfil ativo
+
+Globais:
+- [ ] Hotkeys globais (camadas, ligar/desligar) e teclas modificadoras (ativam camada enquanto seguradas, travam eixo)
+- [ ] Scroll Lock: desligar tudo ou só os "disabled"
+- [ ] Trocar botões 4 e 5; ignorar eventos de toque; debounce de cliques; reset de sticky ao apertar outro botão/tecla/trocar de camada
+- [ ] Delay entre teclas simuladas; lembrar a camada atual; notificações; ícone na bandeja por camada; log e debug
+- [ ] Velocidade do cursor: 4 velocidades ciclicas, aceleração (enhance pointer precision), overlay do número da camada
+- [ ] Idiomas (pacotes `.xmbclp`)
+
 ## Fora de escopo
 - macOS: removido a pedido.
+- Ações exclusivas do Windows (Charms Bar, Cortana, Flip 3D, Metro Snap, Magnifier, RDP, hook timeout).

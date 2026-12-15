@@ -154,3 +154,16 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 - [ ] TUI: ainda **não tem** as abas Scrolling/Options, nem o menu ⋮ (as opções já valem no daemon e dá para editar no TOML: `[default.scroll]`, `[default.opts]`)
 - [ ] Botões About/Apply/Close e "Profile:" da barra de baixo do XMBC (nossa barra de cima já tem Salvar/Carregar a config inteira)
 - [ ] Ícones de camada (copiar/trocar/limpar camada) e "Match Type" / "Parent Class" do painel de informações
+
+## UI cleanup round (user feedback: tiny text, cluttered, text clipped at the edges, settings as a floating window)
+- [x] **One font size** in the whole GUI (Body, Button, Small, Monospace and the M3 components all use it; `[font] size`, default 15, min 11). Only the page title is bigger (x1.25). Secondary text is dimmer, not smaller. Before: 4 sizes plus M3 components hard-coded at 14
+- [x] **Settings is a full-screen page** with a back arrow at the top left (Esc also goes back), sections as rounded cards: Appearance, Interface scale, TUI subtheme, Customization file
+- [x] **Interface scale** 75-200% (slider applied on release, -, +, Reset), saved as `scale` in `ui.toml`. Checked at 75% and 100% on the VM; 150%/200% **not looked at**
+- [x] **Open theme.toml** button: creates the file from a commented template if missing (never overwrites) and runs `xdg-open`. The file was created on the VM; I did **not** check that an editor actually opened there (the VM has no handler for .toml)
+- [x] Margins on every panel (14-24 px) so nothing touches the window edge; sidebar rows are full-width cards (whole row clickable); "Profile information" is 2 lines instead of a 4-row grid; striped rows removed
+- [x] Spacing/hit targets (32 px) apply to every theme (they were only applied to the theme active at startup: light themes looked cramped, found by screenshot)
+- [x] **GTK/Qt themes**: neutral grey widgets with 8 px corners instead of accent-tinted ones (libadwaita/Breeze look); Material 3 keeps the tonal look. Contrast tests run for both
+- [x] 4x MSAA on the window. **Not compared before/after on a real monitor**; the VM screenshots look smooth, but they are 1x
+- [x] README is in English; `theme.toml` template is in English
+- [~] "Look like LinuxToys": I could not open LinuxToys, only its repo page. I used the libadwaita guidelines (boxed lists, one body size, hierarchy by weight/colour) as the reference. Not a copy of LinuxToys
+- [ ] TUI has no scale setting (the terminal owns font size)

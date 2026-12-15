@@ -16,8 +16,9 @@ pub mod ic {
     pub const LIGHT: char = '\u{e518}';
     pub const CHECK: char = '\u{e5ca}';
     pub const MORE: char = '\u{e5d4}';
+    pub const BACK: char = '\u{e5c4}';
     #[cfg(test)]
-    pub const ALL: [(&str, char); 8] = [("more_vert", MORE), ("settings", SETTINGS), ("add", ADD),
+    pub const ALL: [(&str, char); 9] = [("arrow_back", BACK), ("more_vert", MORE), ("settings", SETTINGS), ("add", ADD),
         ("save", SAVE), ("folder_open", LOAD), ("dark_mode", DARK), ("light_mode", LIGHT), ("check", CHECK)];
 }
 
@@ -44,6 +45,9 @@ fn state(base: Color32, over: Color32, resp: &Response) -> Color32 {
     let t = if resp.is_pointer_button_down_on() { 0.12 } else if resp.hovered() { 0.08 } else { 0.0 };
     base.lerp_to_gamma(over, t)
 }
+
+/// Tamanho do texto do app (um só); os componentes usam o mesmo, em vez de um número fixo.
+fn fs(ui: &Ui) -> f32 { ui.style().text_styles[&egui::TextStyle::Body].size }
 
 fn text_w(ui: &Ui, fam: FontFamily, size: f32, s: &str, col: Color32) -> Arc<egui::Galley> { ui.painter().layout_no_wrap(s.into(), FontId::new(size, fam), col) }
 
@@ -75,8 +79,8 @@ pub fn switch(ui: &mut Ui, r: &Roles, on: &mut bool, small: bool) -> Response {
 pub fn pill(ui: &mut Ui, r: &Roles, icon: Option<char>, text: &str, filled: bool) -> Response {
     let (bg, fg) = if filled { (c(r.primary), c(r.on_primary)) } else { (tonal(r, 0.2), c(r.on_surface)) };
     let (bg, fg) = (dim(ui, bg), dim(ui, fg));
-    let ig = icon.map(|ch| ui.painter().layout_no_wrap(ch.to_string(), FontId::new(18.0, icons()), fg));
-    let tg = (!text.is_empty()).then(|| text_w(ui, medium(), 14.0, text, fg));
+    let ig = icon.map(|ch| ui.painter().layout_no_wrap(ch.to_string(), FontId::new(fs(ui) + 4.0, icons()), fg));
+    let tg = (!text.is_empty()).then(|| text_w(ui, medium(), fs(ui), text, fg));
     let (iw, tw) = (ig.as_ref().map_or(0.0, |g| g.size().x), tg.as_ref().map_or(0.0, |g| g.size().x));
     let w = if tg.is_none() { 40.0 } else { iw + tw + if ig.is_some() { 8.0 + 16.0 + 24.0 } else { 48.0 } };
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::click());
@@ -94,14 +98,14 @@ pub fn pill(ui: &mut Ui, r: &Roles, icon: Option<char>, text: &str, filled: bool
 /// Chip de filtro (32 px): selecionado = fundo tonal com ✓; não selecionado = só contorno.
 pub fn chip(ui: &mut Ui, r: &Roles, selected: bool, text: &str) -> Response {
     let fg = c(r.on_surface);
-    let tg = text_w(ui, medium(), 14.0, text, fg);
-    let check = selected.then(|| ui.painter().layout_no_wrap(ic::CHECK.to_string(), FontId::new(18.0, icons()), fg));
+    let tg = text_w(ui, medium(), fs(ui), text, fg);
+    let check = selected.then(|| ui.painter().layout_no_wrap(ic::CHECK.to_string(), FontId::new(fs(ui) + 4.0, icons()), fg));
     let cw = check.as_ref().map_or(0.0, |g| g.size().x + 8.0);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(tg.size().x + cw + 24.0, 32.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, text));
     let p = ui.painter();
     if selected { p.rect_filled(rect, 8.0, state(tonal(r, 0.28), fg, &resp)); }
-    else { p.rect(rect, 8.0, state(Color32::TRANSPARENT, fg, &resp), Stroke::new(1.0, c(r.outline)), StrokeKind::Inside); }
+    else { p.rect(rect, 8.0, state(Color32::TRANSPARENT, fg, &resp), Stroke::new(1.0, c(mix(r.outline, r.surface, 0.35))), StrokeKind::Inside); }
     let mut x = rect.left() + 12.0;
     if let Some(g) = check { let w = g.size().x; p.galley(egui::pos2(x, rect.center().y - g.size().y / 2.0), g, fg); x += w + 8.0; }
     p.galley(egui::pos2(x, rect.center().y - tg.size().y / 2.0), tg, fg);
@@ -112,7 +116,7 @@ pub fn chip(ui: &mut Ui, r: &Roles, selected: bool, text: &str) -> Response {
 pub fn fab(ui: &mut Ui, r: &Roles, icon: char, text: &str) -> Response {
     let (bg, fg) = (c(r.primary), c(r.on_primary));
     let ig = ui.painter().layout_no_wrap(icon.to_string(), FontId::new(24.0, icons()), fg);
-    let tg = text_w(ui, medium(), 14.0, text, fg);
+    let tg = text_w(ui, medium(), fs(ui), text, fg);
     let w = 16.0 + ig.size().x + 12.0 + tg.size().x + 20.0;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w.max(80.0), 56.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text));

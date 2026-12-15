@@ -26,7 +26,8 @@ const DEFAULT_HIGHLIGHT: Color32 = Color32::from_rgb(0xff, 0xb8, 0x6c);
 const ROW_TINT: f32 = 0.28;
 
 /// Papéis M3 -> Visuals do egui: botões tonais, cantos arredondados; `opacity` < 1 deixa os painéis translúcidos.
-fn visuals(r: &Roles, dark: bool, radius: u8, opacity: f32) -> egui::Visuals {
+/// `neutral` (temas GTK/Qt): botões em cinza do sistema, como no libadwaita/Breeze, em vez de tingidos com a cor de destaque (M3).
+fn visuals(r: &Roles, dark: bool, radius: u8, opacity: f32, neutral: bool) -> egui::Visuals {
     let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
     let (primary, on_primary, on_surface, outline) = (c32(r.primary), c32(r.on_primary), c32(r.on_surface), c32(r.outline));
     v.panel_fill = c32(r.surface).gamma_multiply(opacity);
@@ -36,8 +37,9 @@ fn visuals(r: &Roles, dark: bool, radius: u8, opacity: f32) -> egui::Visuals {
     v.error_fg_color = c32(r.error);
     v.selection.bg_fill = primary;
     v.selection.stroke.color = on_primary;
-    let rad = egui::CornerRadius::same(radius);
-    v.window_corner_radius = rad;
+    v.window_corner_radius = egui::CornerRadius::same(radius);
+    let rad = egui::CornerRadius::same(if neutral { radius.min(8) } else { radius }); // GTK/Qt: botões menos redondos que o M3
+
     let w = &mut v.widgets;
     w.noninteractive.bg_stroke.color = outline;
     w.noninteractive.fg_stroke.color = on_surface;
@@ -47,7 +49,7 @@ fn visuals(r: &Roles, dark: bool, radius: u8, opacity: f32) -> egui::Visuals {
     w.noninteractive.corner_radius = rad;
     // Botões "tonais" do M3: fundo = surface_container misturado com primary, texto on_surface.
     // O egui usa fg_stroke de `inactive` também para texto solto (abas, menus, checkbox), então tem de contrastar com a superfície.
-    let tonal = |t: f32| c32(r.surface_container).lerp_to_gamma(primary, t);
+    let tonal = |t: f32| c32(r.surface_container).lerp_to_gamma(if neutral { on_surface } else { primary }, if neutral { t * 0.45 } else { t });
     for (s, t) in [(&mut w.inactive, 0.2), (&mut w.hovered, 0.28), (&mut w.active, 0.36), (&mut w.open, 0.2)] {
         s.weak_bg_fill = tonal(t); s.bg_fill = s.weak_bg_fill; s.fg_stroke.color = on_surface;
     }
@@ -94,6 +96,16 @@ fn tui_preview(ui: &mut egui::Ui, roles: Option<&Roles>, border: &str, l: Lang) 
     }
 }
 
+/// Abre o theme.toml no editor padrão; se o arquivo não existe, cria com o modelo comentado (nunca sobrescreve).
+fn open_look_file() -> Result<(), String> {
+    let p = look::path().ok_or("sem HOME")?;
+    if !p.exists() {
+        std::fs::create_dir_all(p.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::write(&p, look::TEMPLATE).map_err(|e| e.to_string())?;
+    }
+    std::process::Command::new("xdg-open").arg(&p).spawn().map(drop).map_err(|e| format!("xdg-open: {e}"))
+}
+
 fn profiles_dir() -> std::path::PathBuf {
     UiConfig::path().and_then(|p| p.parent().map(|d| d.join("profiles"))).unwrap_or_else(|| "profiles".into())
 }
@@ -121,10 +133,21 @@ fn apply_font(ctx: &egui::Context, family: &str, size: f32, m3: bool) {
         fd.families.entry(egui::FontFamily::Proportional).or_default().insert(0, "sys".into()); // os símbolos continuam caindo nas fontes do egui
     }
     ctx.set_fonts(fd);
-    ctx.global_style_mut(|s| for (ts, f) in s.text_styles.iter_mut() {
-        f.size = match ts { egui::TextStyle::Heading => size * 1.35, egui::TextStyle::Small => size * 0.82, _ => size };
+    // UM tamanho de fonte no app inteiro (Small, Button, Monospace... iguais); hierarquia por peso e cor. Só o título de página é maior.
+    ctx.all_styles_mut(|s| { // todos os temas (claro e escuro têm estilos separados)
+        for (ts, f) in s.text_styles.iter_mut() { f.size = if *ts == egui::TextStyle::Heading { (size * 1.25).round() } else { size }; }
+        // espaço para respirar e alvos de clique de 32 px; o tamanho não depende do tema
+        s.spacing.item_spacing = egui::vec2(10.0, 8.0);
+        s.spacing.button_padding = egui::vec2(12.0, 6.0);
+        s.spacing.interact_size.y = 32.0;
+        s.spacing.menu_margin = egui::Margin::same(8);
+        s.spacing.window_margin = egui::Margin::same(16);
+        for w in [&mut s.visuals.widgets.hovered, &mut s.visuals.widgets.active] { w.expansion = 0.0; } // sem "pulo" ao passar o mouse
     });
 }
+
+/// Texto secundário: mesmo tamanho do resto, só mais apagado.
+fn note(ui: &mut egui::Ui, s: impl Into<String>) { ui.add(egui::Label::new(egui::RichText::new(s).weak()).wrap()); }
 
 fn pick<T: PartialEq + Copy + Debug>(ui: &mut egui::Ui, id: impl std::hash::Hash + Debug, cur: &mut T, list: &[T]) {
     egui::ComboBox::from_id_salt(id).selected_text(format!("{cur:?}")).show_ui(ui, |ui| {
@@ -165,6 +188,9 @@ struct App {
     font_key: Option<(String, u32, bool)>,
     seed_buf: String,
     settings: bool,
+    /// valor do slider de escala (só vira `ui.scale` ao soltar) e o zoom já aplicado ao egui
+    scale_buf: f32,
+    applied_scale: f32,
     err: bool,
     sel: usize,
     layer: usize,
@@ -185,8 +211,9 @@ impl App {
         // todos os tipos de Action com valores padrão, percorrendo o ciclo da lógica compartilhada
         let mut kinds = vec![Action::None];
         loop { let k = edit::next_kind(kinds.last().unwrap()); if k == Action::None { break; } kinds.push(k); }
+        ctx.options_mut(|o| o.zoom_with_keyboard = false); // o zoom é o da tela de configurações, que persiste
         let wake = ctx.clone();
-        Self { cfg, path, seed_buf: ui.seed.clone(), ui, ap: Appearance::new(), font_key: None, settings: false, err: false, sel: 0, layer: 0, file: Option::None, picker: Option::None,
+        Self { cfg, path, seed_buf: ui.seed.clone(), ui, ap: Appearance::new(), font_key: None, settings: false, scale_buf: 1.0, applied_scale: 1.0, err: false, sel: 0, layer: 0, file: Option::None, picker: Option::None,
             apps: vec![], kinds, msg: String::new(), live: Client::start(move || wake.request_repaint()), pulses: Pulses::default(), live_profile: String::new() }
     }
 
@@ -203,7 +230,7 @@ impl App {
         if self.font_key.as_ref() != Some(&key) { apply_font(ctx, &key.0, size, key.2); self.font_key = Some(key); }
         let dark = self.ap.dark;
         let v = match &self.ap.roles {
-            Some(r) => visuals(r, dark, l.window.radius, l.window.opacity),
+            Some(r) => visuals(r, dark, l.window.radius, l.window.opacity, self.ui.theme.is_system()),
             None => plain_visuals(dark, l.window.radius, l.window.opacity),
         };
         let theme = if dark { egui::Theme::Dark } else { egui::Theme::Light };
@@ -260,50 +287,87 @@ impl App {
         if !open { self.picker = Option::None; }
     }
 
-    fn settings_window(&mut self, ctx: &egui::Context) {
-        let mut open = true;
-        let before = self.ui.clone();
+    /// Cartão de uma seção das configurações (lista "boxed" no estilo do libadwaita).
+    fn card(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui)) {
+        ui.add_space(8.0);
+        ui.label(egui::RichText::new(title).strong());
+        egui::Frame::group(ui.style()).corner_radius(12).inner_margin(16).fill(ui.visuals().faint_bg_color).show(ui, |ui| { ui.set_width(ui.available_width()); body(ui); });
+    }
+
+    /// Configurações em tela cheia, com a seta de voltar no canto superior esquerdo (Esc também volta).
+    fn settings_page(&mut self, ui: &mut egui::Ui) {
         let l = self.ui.lang;
-        egui::Window::new(l.t("Configurações", "Settings")).open(&mut open).show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(l.t("Tema", "Theme"));
-                ui.selectable_value(&mut self.ui.theme, ThemeKind::Default, "Default");
-                ui.selectable_value(&mut self.ui.theme, ThemeKind::Material3, "Material 3");
-                ui.selectable_value(&mut self.ui.theme, ThemeKind::Matugen, "Matugen (wallpaper)");
-                ui.selectable_value(&mut self.ui.theme, ThemeKind::Gtk, "GTK");
-                ui.selectable_value(&mut self.ui.theme, ThemeKind::Qt, "Qt / KDE");
-            });
-            if self.ui.theme.is_system() {
-                ui.small(format!("{}: {}", l.t("cores, fonte e claro/escuro vêm do sistema", "colors, font and light/dark come from the system"), self.ap.sys_origin().unwrap_or("…")));
-            } else { ui.checkbox(&mut self.ui.dark, l.t("Escuro", "Dark")); }
-            if self.ui.theme.is_m3() { ui.small(l.t("Material 3: fonte Roboto, ícones e componentes do M3 (só neste tema).", "Material 3: Roboto font, icons and M3 components (this theme only).")); }
-            if self.ui.theme == ThemeKind::Matugen {
-                match self.ap.source() {
-                    Some(p) => ui.small(format!("{}: {}", l.t("cores de", "colors from"), p.display())),
-                    None => ui.small(l.t("lendo o wallpaper…", "reading the wallpaper…")),
-                };
-            } else if !self.ui.theme.is_system() {
-                ui.horizontal(|ui| {
-                    ui.label("Seed");
-                    let mut rgb = parse_hex(&self.ui.seed).map(|(r, g, b)| [r, g, b]).unwrap_or([0x67, 0x50, 0xA4]);
-                    if ui.color_edit_button_srgb(&mut rgb).changed() { self.seed_buf = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]); self.ui.seed = self.seed_buf.clone(); }
-                    if ui.text_edit_singleline(&mut self.seed_buf).changed() && parse_hex(&self.seed_buf).is_some() { self.ui.seed = self.seed_buf.clone(); }
+        let (m3, before) = (self.m3(), self.ui.clone());
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) { self.settings = false; }
+        egui::Panel::top("set_top").frame(egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(16, 12))).show(ui, |ui| ui.horizontal(|ui| {
+            let back = match &m3 { Some(r) => m3::pill(ui, r, Some(m3::ic::BACK), "", false), None => ui.button("←") }.on_hover_text(l.t("Voltar (Esc)", "Back (Esc)"));
+            if back.clicked() { self.settings = false; }
+            ui.heading(l.t("Configurações", "Settings"));
+        }));
+        egui::CentralPanel::default().frame(egui::Frame::central_panel(ui.style()).inner_margin(egui::Margin::symmetric(24, 16))).show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                ui.set_max_width(760.0);
+                Self::card(ui, l.t("Aparência", "Appearance"), |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        for (k, n) in [(ThemeKind::Default, "Default"), (ThemeKind::Material3, "Material 3"), (ThemeKind::Matugen, "Matugen (wallpaper)"), (ThemeKind::Gtk, "GTK"), (ThemeKind::Qt, "Qt / KDE")] {
+                            let r = match &m3 { Some(r) => m3::chip(ui, r, self.ui.theme == k, n), None => ui.selectable_label(self.ui.theme == k, n) };
+                            if r.clicked() { self.ui.theme = k; }
+                        }
+                    });
+                    if self.ui.theme.is_system() {
+                        note(ui, format!("{}: {}", l.t("cores, fonte e claro/escuro vêm do sistema", "colors, font and light/dark come from the system"), self.ap.sys_origin().unwrap_or("…")));
+                    } else { ui.checkbox(&mut self.ui.dark, l.t("Escuro", "Dark")); }
+                    if self.ui.theme.is_m3() { note(ui, l.t("Material 3: fonte Roboto, ícones e componentes do M3 (só neste tema).", "Material 3: Roboto font, icons and M3 components (this theme only).")); }
+                    if self.ui.theme == ThemeKind::Matugen {
+                        match self.ap.source() {
+                            Some(p) => note(ui, format!("{}: {}", l.t("cores de", "colors from"), p.display())),
+                            None => note(ui, l.t("lendo o wallpaper…", "reading the wallpaper…")),
+                        };
+                    } else if !self.ui.theme.is_system() {
+                        ui.horizontal(|ui| {
+                            ui.label("Seed");
+                            let mut rgb = parse_hex(&self.ui.seed).map(|(r, g, b)| [r, g, b]).unwrap_or([0x67, 0x50, 0xA4]);
+                            if ui.color_edit_button_srgb(&mut rgb).changed() { self.seed_buf = format!("#{:02X}{:02X}{:02X}", rgb[0], rgb[1], rgb[2]); self.ui.seed = self.seed_buf.clone(); }
+                            if ui.add(egui::TextEdit::singleline(&mut self.seed_buf).desired_width(110.0)).changed() && parse_hex(&self.seed_buf).is_some() { self.ui.seed = self.seed_buf.clone(); }
+                        });
+                        if parse_hex(&self.seed_buf).is_none() { ui.colored_label(ui.visuals().error_fg_color, l.t("seed inválida (use #RRGGBB)", "invalid seed (use #RRGGBB)")); }
+                        note(ui, l.t("Aproximação HSL do Material 3, não o HCT completo. Use Matugen para o HCT de verdade.", "HSL approximation of Material 3, not the full HCT. Use Matugen for the real thing."));
+                    }
+                    for w in &self.ap.warnings { ui.colored_label(ui.visuals().error_fg_color, format!("⚠ {w}")); }
+                    note(ui, l.t("Temas só mudam cores e fonte. O layout muda só no theme.toml.", "Themes only change colors and font. Layout changes only in theme.toml."));
                 });
-                if parse_hex(&self.seed_buf).is_none() { ui.colored_label(ui.visuals().error_fg_color, l.t("seed inválida (use #RRGGBB)", "invalid seed (use #RRGGBB)")); }
-                ui.small(l.t("Aproximação HSL do Material 3, não o HCT completo. Use Matugen para o HCT de verdade.", "HSL approximation of Material 3, not the full HCT. Use Matugen for the real thing."));
-            }
-            for w in &self.ap.warnings { ui.colored_label(ui.visuals().error_fg_color, format!("⚠ {w}")); }
-            ui.separator();
-            ui.label(egui::RichText::new(l.t("Subtema da TUI", "TUI subtheme")).strong());
-            ui.small(l.t("A TUI usa as cores do tema escolhido acima; a fonte é a do seu terminal (sem Roboto nem ícones lá).", "The TUI uses the colors of the theme chosen above; the font is your terminal's (no Roboto or icons there)."));
-            tui_preview(ui, self.ap.roles.as_ref(), &self.ap.look.tui.border, l);
-            ui.small(l.t("Borda e largura da sidebar da TUI: [tui] no theme.toml", "TUI border and sidebar width: [tui] in theme.toml"));
-            ui.separator();
-            ui.small(format!("{}: {}", l.t("estilo (cores, fonte, janela)", "style (colors, font, window)"), look::path().map_or("~/.config/xmbc/theme.toml".into(), |p| p.display().to_string())));
-            ui.small(l.t("O arquivo recarrega sozinho ao salvar.", "The file reloads by itself when saved."));
+                Self::card(ui, l.t("Escala da interface", "Interface scale"), |ui| {
+                    ui.horizontal(|ui| {
+                        let mut s = self.scale_buf;
+                        if ui.button("−").clicked() { s = (s - 0.1).max(0.75); self.ui.scale = s; }
+                        ui.spacing_mut().slider_width = 240.0;
+                        let r = ui.add(egui::Slider::new(&mut s, 0.75..=2.0).step_by(0.05).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)));
+                        // aplica ao soltar: mudar o zoom com o slider preso faria o slider fugir do mouse
+                        if r.drag_stopped() || (r.changed() && !r.dragged()) { self.ui.scale = s; }
+                        if ui.button("+").clicked() { s = (s + 0.1).min(2.0); self.ui.scale = s; }
+                        if ui.button(l.t("Padrão", "Reset")).clicked() { s = 1.0; self.ui.scale = s; }
+                        self.scale_buf = s;
+                    });
+                    note(ui, l.t("Aumenta ou diminui o app inteiro, texto e botões juntos.", "Makes the whole app bigger or smaller, text and buttons together."));
+                });
+                Self::card(ui, l.t("Subtema da TUI", "TUI subtheme"), |ui| {
+                    note(ui, l.t("A TUI usa as cores do tema escolhido acima; a fonte é a do seu terminal (sem Roboto nem ícones lá).", "The TUI uses the colors of the theme chosen above; the font is your terminal's (no Roboto or icons there)."));
+                    tui_preview(ui, self.ap.roles.as_ref(), &self.ap.look.tui.border, l);
+                    note(ui, l.t("Borda e largura da sidebar da TUI: [tui] no theme.toml", "TUI border and sidebar width: [tui] in theme.toml"));
+                });
+                Self::card(ui, l.t("Arquivo de customização", "Customization file"), |ui| {
+                    let path = look::path().map_or("~/.config/xmbc/theme.toml".into(), |p| p.display().to_string());
+                    ui.label(egui::RichText::new(&path).monospace());
+                    note(ui, l.t("Fonte, tamanho, cores, largura da sidebar, cantos e transparência. Recarrega sozinho ao salvar.", "Font, size, colors, sidebar width, corners and transparency. Reloads by itself when saved."));
+                    if ui.button(l.t("Abrir theme.toml", "Open theme.toml")).clicked() {
+                        let r = open_look_file();
+                        self.say(r.map(|_| l.t("aberto no seu editor", "opened in your editor")).map_err(|e| e));
+                    }
+                    if !self.msg.is_empty() { ui.colored_label(if self.err { ui.visuals().error_fg_color } else { ui.visuals().text_color() }, &self.msg); }
+                });
+            });
         });
         if self.ui != before { self.save_ui(); }
-        self.settings = open;
     }
 
     fn sidebar(&mut self, ui: &mut egui::Ui) {
@@ -318,23 +382,33 @@ impl App {
             .map(|(i, p)| (p.name.clone(), edit::matcher_summary(&p.matcher, i == 0, l), p.disabled)).collect();
         egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(ui.available_height() - if m3.is_some() { 110.0 } else { 70.0 }).show(ui, |ui| {
             for (i, (name, sub, off)) in rows.iter().enumerate() {
-                ui.horizontal(|ui| {
-                    if i == 0 { ui.add_space(ui.spacing().interact_size.x * 0.0 + 22.0); } // alinha com as caixas dos outros
-                    else {
-                        let mut on = !*off;
-                        let tip = l.t("Ligar/desligar este perfil", "Turn this profile on/off");
-                        let ch = match &m3 { Some(r) => m3::switch(ui, r, &mut on, true), None => ui.checkbox(&mut on, "") }.on_hover_text(tip).changed();
-                        if ch { edit::profile_mut(&mut self.cfg, i).disabled = !on; }
-                    }
-                    ui.vertical(|ui| {
-                        ui.horizontal(|ui| {
-                            if up && self.live_profile == *name { ui.colored_label(hi, "●").on_hover_text(l.t("perfil ativo agora", "active right now")); }
-                            let t = egui::RichText::new(name);
-                            if ui.selectable_label(self.sel == i, if *off { t.strikethrough() } else { t }).clicked() { self.sel = i; }
+                // linha inteira clicável, com o selecionado em destaque tonal (o mesmo no M3, GTK, Qt e Default)
+                let fill = if self.sel == i { ui.visuals().widgets.hovered.weak_bg_fill } else { Color32::TRANSPARENT };
+                let mut sw = false;
+                let row = egui::Frame::new().fill(fill).corner_radius(10).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        if i == 0 { ui.add_space(if m3.is_some() { 40.0 } else { ui.spacing().icon_width }); } // alinha com as caixas dos outros
+                        else {
+                            let mut on = !*off;
+                            let tip = l.t("Ligar/desligar este perfil", "Turn this profile on/off");
+                            sw = match &m3 { Some(r) => m3::switch(ui, r, &mut on, true), None => ui.checkbox(&mut on, "") }.on_hover_text(tip).changed();
+                            if sw { edit::profile_mut(&mut self.cfg, i).disabled = !on; }
+                        }
+                        ui.vertical(|ui| {
+                            ui.horizontal(|ui| {
+                                if up && self.live_profile == *name { ui.colored_label(hi, "●").on_hover_text(l.t("perfil ativo agora", "active right now")); }
+                                let t = egui::RichText::new(name).strong();
+                                ui.label(if *off { t.strikethrough() } else { t });
+                            });
+                            ui.label(egui::RichText::new(sub).color(dim));
                         });
-                        ui.label(egui::RichText::new(sub).small().color(dim));
                     });
                 });
+                if row.response.contains_pointer() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    if !sw && ui.input(|i| i.pointer.primary_clicked()) { self.sel = i; }
+                }
                 ui.add_space(2.0);
             }
         });
@@ -406,7 +480,7 @@ impl App {
     fn buttons_table(&mut self, ui: &mut egui::Ui) {
         let l = self.ui.lang;
         let (hi, now) = (self.accent(), Instant::now());
-        egui::Grid::new("btns").striped(true).num_columns(3).spacing([12.0, 8.0]).show(ui, |ui| {
+        egui::Grid::new("btns").striped(false).num_columns(3).spacing([12.0, 8.0]).show(ui, |ui| {
             for (i, b) in BTNS.iter().enumerate() {
                 let name = format!("{b:?}");
                 let lvl = self.pulses.level(&name, now);
@@ -445,6 +519,8 @@ impl eframe::App for App {
         if self.ap.update(&self.ui) { self.apply_look(ctx); }
         // enquanto algo brilha, ~60 quadros/s; parado, só acorda para olhar se o theme.toml mudou
         ctx.request_repaint_after(Duration::from_millis(if self.pulses.active(Instant::now()) { 16 } else { 500 }));
+        if (self.ui.scale() - self.applied_scale).abs() > 1e-4 { ctx.set_zoom_factor(self.ui.scale()); self.applied_scale = self.ui.scale(); self.scale_buf = self.applied_scale; }
+        if self.settings { self.settings_page(ui); return; }
         let l = self.ui.lang;
         let (m3, sys) = (self.m3(), self.ui.theme.is_system());
         egui::Panel::top("top").frame(egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(12, 10))).show(ui, |ui| ui.horizontal(|ui| {
@@ -483,17 +559,15 @@ impl eframe::App for App {
             });
         }));
         let side = self.ap.look.window.sidebar_width;
-        egui::Panel::left(("profiles", side as u32)).resizable(true).default_size(side).size_range(180.0..=600.0).show(ui, |ui| self.sidebar(ui));
+        egui::Panel::left(("profiles", side as u32)).frame(egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::same(14))).resizable(true).default_size(side).size_range(180.0..=600.0).show(ui, |ui| self.sidebar(ui));
         let m3 = self.m3();
         // rodapé "Informações do perfil" (como no XMBC); precisa vir antes do CentralPanel
-        egui::Panel::bottom("pinfo").show(ui, |ui| {
+        egui::Panel::bottom("pinfo").frame(egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(20, 10))).show(ui, |ui| {
             let l = self.ui.lang;
-            ui.add_space(4.0);
             ui.label(egui::RichText::new(l.t("Informações do perfil", "Profile Information")).strong());
             tabs::info(ui, edit::profile_mut(&mut self.cfg, self.sel), self.sel == 0, l);
-            ui.add_space(4.0);
         });
-        egui::CentralPanel::default().show(ui, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::central_panel(ui.style()).inner_margin(egui::Margin::symmetric(20, 14))).show(ui, |ui| {
             let l = self.ui.lang;
             if self.sel > 0 {
                 ui.horizontal(|ui| {
@@ -531,7 +605,6 @@ impl eframe::App for App {
         });
         self.picker_window(ctx);
         self.file_window(ctx);
-        if self.settings { self.settings_window(ctx); }
     }
 }
 
@@ -549,7 +622,7 @@ fn main() -> eframe::Result {
     // transparente só se o theme.toml pedir (opacity < 1; mudar isso exige reiniciar): janela opaca é mais barata e não depende do compositor
     let transparent = look::path().map_or(false, |p| look::load_from(&p).look.window.opacity < 1.0);
     let vp = egui::ViewportBuilder::default().with_inner_size([1040.0, 660.0]).with_app_id("xmbc").with_transparent(transparent);
-    eframe::run_native("XMBC", eframe::NativeOptions { viewport: vp, ..Default::default() }, Box::new(|cc| Ok(Box::new(App::new(cfg, path, &cc.egui_ctx)))))
+    eframe::run_native("XMBC", eframe::NativeOptions { viewport: vp, multisampling: 4, ..Default::default() }, Box::new(|cc| Ok(Box::new(App::new(cfg, path, &cc.egui_ctx)))))
 }
 
 #[cfg(test)]
@@ -570,20 +643,20 @@ mod tests {
 
     #[test]
     fn m3_visuals() {
-        for dark in [true, false] {
+        for neutral in [false, true] { for dark in [true, false] {
             let r = xmbc_core::theme::roles("#6750A4", dark).unwrap();
-            let v = visuals(&r, dark, 12, 1.0);
+            let v = visuals(&r, dark, 12, 1.0, neutral);
             assert_eq!(v.panel_fill, c32(r.surface));
             assert_eq!(v.window_corner_radius, egui::CornerRadius::same(12));
             let w = &v.widgets;
             // texto solto (abas, menus, checkbox) sobre a superfície e sobre a janela/popup; botões sobre o fundo tonal; selecionado sobre primary
-            assert!(contrast(w.inactive.fg_stroke.color, v.panel_fill) >= 4.5, "texto/superfície dark={dark}");
+            assert!(contrast(w.inactive.fg_stroke.color, v.panel_fill) >= 4.5, "texto/superfície dark={dark} neutral={neutral}");
             assert!(contrast(w.inactive.fg_stroke.color, v.window_fill) >= 4.5, "texto/popup dark={dark}");
             for s in [&w.inactive, &w.hovered, &w.active, &w.open] {
-                assert!(contrast(s.fg_stroke.color, s.weak_bg_fill) >= 4.5, "botão dark={dark}");
+                assert!(contrast(s.fg_stroke.color, s.weak_bg_fill) >= 4.5, "botão dark={dark} neutral={neutral}");
             }
             assert!(contrast(v.selection.stroke.color, v.selection.bg_fill) >= 4.5, "selecionado dark={dark}");
-        }
+        } }
     }
 
     /// A linha do botão apertado é tingida com o destaque: o texto precisa continuar legível por cima (nos dois modos e no destaque padrão).
@@ -591,7 +664,7 @@ mod tests {
     fn unchecked_checkbox_outline_is_visible() {
         for dark in [true, false] {
             let r = xmbc_core::theme::roles("#6750A4", dark).unwrap();
-            let v = visuals(&r, dark, 12, 1.0);
+            let v = visuals(&r, dark, 12, 1.0, false);
             assert!(contrast(v.widgets.inactive.bg_stroke.color, v.panel_fill) >= 3.0, "dark={dark}"); // 3:1 é o mínimo do WCAG para componentes de UI
         }
     }
@@ -612,7 +685,7 @@ mod tests {
     #[test]
     fn opacity_makes_panels_translucent_but_popups_opaque() {
         let r = xmbc_core::theme::roles("#6750A4", true).unwrap();
-        let v = visuals(&r, true, 12, 0.6);
+        let v = visuals(&r, true, 12, 0.6, false);
         assert!((v.panel_fill.a() as f32 - 153.0).abs() <= 1.0, "{}", v.panel_fill.a());
         assert_eq!(v.window_fill.a(), 255);                                              // menus e popups seguem opacos
         assert_eq!(plain_visuals(true, 12, 1.0).panel_fill.a(), 255);

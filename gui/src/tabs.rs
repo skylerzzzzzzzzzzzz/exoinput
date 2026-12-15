@@ -1,6 +1,7 @@
 //! Abas Scrolling e Options e o painel "Informações do perfil" (as telas do XMBC que faltavam).
 //! O que um daemon evdev não consegue fazer aparece desabilitado, com dica, em vez de sumir: o usuário do XMBC vê onde estava.
 use eframe::egui::{self, Ui};
+use crate::note;
 use xmbc_core::edit;
 use xmbc_core::theme::Lang;
 use xmbc_core::Profile;
@@ -41,7 +42,7 @@ pub fn scrolling(ui: &mut Ui, p: &mut Profile, l: Lang) {
         }).response.on_disabled_hover_text(l.t("Ainda não disponível no Linux", "Not available on Linux yet"));
     });
     ui.add_space(6.0);
-    ui.small(l.t("Inverter e linhas valem para a roda sem mapeamento. Uma roda com ação mapeada faz só a ação.", "Invert and lines apply to the unmapped wheel. A wheel with a mapped action does only the action."));
+    note(ui, l.t("Inverter e linhas valem para a roda sem mapeamento. Uma roda com ação mapeada faz só a ação.", "Invert and lines apply to the unmapped wheel. A wheel with a mapped action does only the action."));
 }
 
 pub fn options(ui: &mut Ui, p: &mut Profile, l: Lang) {
@@ -80,10 +81,12 @@ pub fn info(ui: &mut Ui, p: &Profile, is_default: bool, l: Lang) {
     let v = |o: &Option<String>| o.as_deref().filter(|s| !s.is_empty()).unwrap_or(all).to_string();
     let desc = if is_default { l.t("Padrão: todas as janelas que não casam com nenhum perfil.", "Default: All windows that do not match any profile.").to_string() }
         else { format!("{}: {}", p.name, edit::matcher_summary(&p.matcher, false, l)) };
-    egui::Grid::new("pinfo_grid").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
-        ui.label(l.t("Descrição", "Description")); ui.label(desc); ui.end_row();
-        ui.label(l.t("Título da janela", "Window Caption")); ui.label(v(&p.matcher.title)); ui.end_row();
-        ui.label(l.t("Processo", "Process")); ui.label(v(&p.matcher.process)); ui.end_row();
-        ui.label(l.t("Classe da janela", "Window Class")); ui.label(v(&p.matcher.class)); ui.end_row();
+    ui.label(desc);
+    ui.horizontal_wrapped(|ui| {
+        for (k, val) in [(l.t("Título da janela", "Window Caption"), &p.matcher.title), (l.t("Processo", "Process"), &p.matcher.process), (l.t("Classe da janela", "Window Class"), &p.matcher.class)] {
+            ui.label(egui::RichText::new(format!("{k}:")).weak());
+            ui.label(v(val));
+            ui.add_space(12.0);
+        }
     });
 }

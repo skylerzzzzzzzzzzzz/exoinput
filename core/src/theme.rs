@@ -26,10 +26,16 @@ impl Lang {
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-pub struct UiConfig { pub theme: ThemeKind, pub dark: bool, pub seed: String, #[serde(default = "Lang::detect")] pub lang: Lang }
-impl Default for UiConfig { fn default() -> Self { Self { theme: ThemeKind::Default, dark: true, seed: "#6750A4".into(), lang: Lang::detect() } } }
+pub struct UiConfig {
+    pub theme: ThemeKind, pub dark: bool, pub seed: String, #[serde(default = "Lang::detect")] pub lang: Lang,
+    /// Zoom da interface (1.0 = 100%); `scale()` limita a 0.75–2.0.
+    #[serde(default = "one")] pub scale: f32,
+}
+fn one() -> f32 { 1.0 }
+impl Default for UiConfig { fn default() -> Self { Self { theme: ThemeKind::Default, dark: true, seed: "#6750A4".into(), lang: Lang::detect(), scale: 1.0 } } }
 
 impl UiConfig {
+    pub fn scale(&self) -> f32 { if self.scale.is_finite() { self.scale.clamp(0.75, 2.0) } else { 1.0 } }
     pub fn path() -> Option<std::path::PathBuf> {
         let h = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
         Some(std::path::Path::new(&h).join(".config/xmbc/ui.toml"))

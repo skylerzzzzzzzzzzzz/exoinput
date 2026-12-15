@@ -1,0 +1,32 @@
+# xmbc: visual customization (GUI and TUI). Saving this file reloads the app by itself.
+# Themes (Material 3, GTK, Qt...) only change COLORS and the font. Layout lives here, and only here.
+# To use an example, delete the "#:" at the start of the line.
+
+# Fonts: a fontconfig name ("Inter", "JetBrains Mono"); empty = your system sans-serif.
+# One size for the whole app (headings are 25% bigger). The GUI zoom is in Settings.
+#:[font]
+#:family = "Inter"
+#:size = 15.0
+
+# Layout of the GUI window.
+#:[window]
+#:sidebar_width = 280.0   # 180 to 600
+#:radius = 12             # corner radius
+#:opacity = 1.0           # below 1.0 the window is translucent (blur: see docs/look.md); restart the GUI after changing it
+
+# Layout of the TUI.
+#:[tui]
+#:sidebar_width = 28
+#:border = "rounded"      # plain | rounded | double | thick
+
+# Colors (Material 3 roles). [colors] applies to both modes; [colors.dark] / [colors.light] to one.
+#:[colors]
+#:highlight = "#ffb86c"   # color of the button you are pressing
+
+#:[colors.dark]
+#:surface = "#1b1b24"
+
+# Colors from your wallpaper, when the app theme is "Matugen".
+#:[matugen]
+#:wallpaper = "auto"      # "auto" (GNOME, swww, KDE) or an image path
+#:scheme = "scheme-tonal-spot"

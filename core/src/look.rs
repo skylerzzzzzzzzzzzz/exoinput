@@ -42,7 +42,7 @@ pub struct FontCfg {
     pub family: String,
     pub size: f32,
 }
-impl Default for FontCfg { fn default() -> Self { Self { family: String::new(), size: 14.0 } } }
+impl Default for FontCfg { fn default() -> Self { Self { family: String::new(), size: 15.0 } } }
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(default, deny_unknown_fields)]
@@ -71,11 +71,14 @@ impl Look {
     fn clamped(mut self) -> Self {
         self.window.opacity = self.window.opacity.clamp(0.2, 1.0);
         self.window.sidebar_width = self.window.sidebar_width.clamp(180.0, 600.0);
-        self.font.size = self.font.size.clamp(8.0, 32.0);
+        self.font.size = self.font.size.clamp(11.0, 32.0);
         self.tui.sidebar_width = self.tui.sidebar_width.clamp(16, 60);
         self
     }
 }
+
+/// Arquivo criado pelo botão "abrir arquivo de customização". Linhas `#:` são exemplos prontos (tire o `#:`); `# ` é texto.
+pub const TEMPLATE: &str = include_str!("theme.template.toml");
 
 pub fn dir() -> Option<PathBuf> {
     let h = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
@@ -385,7 +388,7 @@ mod tests {
         assert!(l.err.is_none() && l.look == Look::default());
         let d = tmp("clamp"); write(&d.join("theme.toml"), "[window]\nopacity = 0.0\nsidebar_width = 9999\n[font]\nsize = 1\n[tui]\nsidebar_width = 1\n");
         let l = load_from(&d.join("theme.toml")).look;
-        assert_eq!((l.window.opacity, l.window.sidebar_width, l.font.size, l.tui.sidebar_width), (0.2, 600.0, 8.0, 16));
+        assert_eq!((l.window.opacity, l.window.sidebar_width, l.font.size, l.tui.sidebar_width), (0.2, 600.0, 11.0, 16));
     }
 
     #[test]
@@ -538,5 +541,15 @@ mod tests {
         let (dk, lt) = (p.roles(true).unwrap(), p.roles(false).unwrap());
         assert_ne!(dk.surface, lt.surface);                                              // os dois modos vieram da mesma chamada
         assert!(run_matugen(&MatugenCfg { wallpaper: "/nao/existe.png".into(), ..Default::default() }).is_err());
+    }
+
+    #[test]
+    fn template_is_valid_empty_and_its_examples_parse() {
+        let l: Look = toml::from_str(TEMPLATE).unwrap();
+        assert_eq!(l, Look::default()); // tudo comentado = padrão
+        let on = TEMPLATE.replace("#:", "");
+        let l: Look = toml::from_str(&on).unwrap();
+        assert_eq!((l.font.family.as_str(), l.window.sidebar_width, l.tui.border.as_str()), ("Inter", 280.0, "rounded"));
+        assert_eq!(l.colors.any["highlight"], "#ffb86c");
     }
 }

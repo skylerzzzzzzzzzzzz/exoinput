@@ -12,6 +12,8 @@ O que está feito, parcial ou pendente item a item fica em [`PROGRESS.md`](PROGR
 
 - **Telas do XMBC**: abas **Scrolling** e **Options**, menu **⋮** na sidebar (copiar, excluir, ordem, salvar/carregar perfil em arquivo), nome da camada e painel de informações do perfil. Feito na GUI; TUI ainda não. Detalhes e o que não foi medido: `PROGRESS.md`.
 
+- **UI cleanup**: one font size, full-screen settings with back arrow, interface scale, open-theme.toml button, English README. Done; see `PROGRESS.md`.
+
 ## Depois
 - Macros do XMBC (`{CTRL}`, `{WAIT}`, `{HOLD}`…) e atrasos acumulados.
 - Editar Chording e Button Held (linha do tempo dos passos) na GUI e na TUI.

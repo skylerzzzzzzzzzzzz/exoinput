@@ -62,8 +62,8 @@ Correções ao que eu tinha dito antes:
 
 Ações (a lista inteira tem 135 itens; Windows-only como Charms Bar, Cortana, Flip 3D ficam de fora):
 - [x] No Change, Same As Default, Disable, cliques 1–5, Double Click, roda/tilt, Sticky left/right/middle/4/5, camada N/próxima/anterior, mídia, Run, Slow down (pressed/sticky), Cycle speed, Simulated Keys (9 métodos), Button Chording
-- [x] Button Held (ação por tempo, até 3 passos + Normal Click, "esperar soltar", abort ao mover para Normal ou Last), **conferido contra o XMBC** em caixa-preta. TOML: `Held = { normal, steps = [{ms, action}], wait_release, abort = "Off|Normal|Last" }`. 6 testes no `core` + `e2e_held.py` 10/10 no daemon
-- [ ] Held: editar passos na TUI e na GUI (só TOML); distância exata do abort (uso 5 px); borda exata do tempo (±15 ms)
+- [x] Button Held (ação por tempo, até 3 passos + Normal Click, "esperar soltar", abort ao mover para Normal ou Last), **conferido contra o XMBC** em caixa-preta. TOML: `Held = { normal, steps = [{ms, action}], wait_release, abort = "Off|Normal|Last" }`. borda do tempo medida (passo vale após N+10 ms). 7 testes no `core` + `e2e_held.py` 12/12 no daemon
+- [ ] Held: editar passos na TUI e na GUI (só TOML); distância exata do abort (uso 5 px)
 - [ ] Double Click Drag; Sticky Left Button X-Axis / Y-Axis
 - [ ] Change Movement to Scroll (8 variações: sticky, invertido, travar eixo, ação sem movimento)
 - [ ] Scroll Window Up/Down/Left/Right

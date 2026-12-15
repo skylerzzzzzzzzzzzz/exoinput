@@ -57,7 +57,7 @@ Janela: "Button Held Time Dependent Actions" (dropdown "Button Held"). Até 3 pa
 - Mover o mouse (20 px), sem nenhum "Abort": não muda nada.
 - "Abort and revert to the normal click action when the mouse moves": mover antes da última ação começar roda a ação **Normal já**, que desce na hora e sobe ao soltar (a de 500 ms deixa de valer). Mover depois da última ter começado: nada muda.
 - "Abort and revert to the last held action when the mouse moves": igual, mas roda a **última ação** (a do 3º passo, mesmo sem ter chegado nos 1500 ms).
-- Fronteira: segurar "1000 ms" na sonda deu a ação de 500 ms, não a de 1000. O XMBC conta o tempo alguns ms depois do que eu mando (o timer dele parece ter ~15 ms de resolução). Meu motor decide por `>=` no relógio dele, então no exato limite pode divergir.
+- **Fronteira de tempo** (`exp_held_edge.py`: passos de 5 ms × 3 repetições, espera ativa): um passo só vale **~10 ms depois** do tempo configurado. 500 ms → `n` até 500 e `a` a partir de ~515 (505–510 misto); 1000 ms → `a` até 1000 e `b` a partir de 1010 (1005 misto); a última ação (1500) começa por tempo a partir de ~1510 (medido de 1491 a 1523 depois do aperto; antes disso o soltar roda `b`). Constante `HELD_SLACK_MS = 10` no motor.
 
 XML: `action="133"` com `<timedclicks ReleaseOnUp AbortOnMove AbortOnMove2 AbortPixels="5" Time0="0" Enable0 Time1..3 Enable1..3>` e filhos `Press0` (normal) a `Press3`; cada `PressN` é uma ação comum. `AbortOnMove` = "normal click", `AbortOnMove2` = "last held" (deduzido do comportamento).
 

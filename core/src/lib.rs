@@ -66,6 +66,8 @@ pub struct HeldCfg {
 impl Default for HeldCfg {
     fn default() -> Self { Self { normal: Box::new(Action::None), steps: vec![], wait_release: true, abort: HeldAbort::Off } }
 }
+/// O XMBC só considera um passo atingido ~10 ms depois do tempo configurado (medido: 500→510, 1000→1005..1010, 1500→~1510 ms).
+pub const HELD_SLACK_MS: u64 = 10;
 struct HeldState { cfg: HeldCfg, t0: u64, moved: u32, done: bool, running: Option<Action> }
 
 /// Junta KeyDown+KeyUp da mesma tecla em Tap, para o backend segurar a tecla por TAP_MS.
@@ -199,7 +201,7 @@ impl Engine {
             Some(c) if c.cfg.block && !c.fired && !c.used && c.cfg.unblock_after_ms > 0 && now.saturating_sub(c.t0) >= c.cfg.unblock_after_ms as u64 => self.fire_chord_default(),
             _ => vec![],
         };
-        let due: Vec<Button> = self.held.iter().filter(|(_, h)| !h.done && h.cfg.steps.last().is_some_and(|s| now.saturating_sub(h.t0) >= s.ms as u64)).map(|(b, _)| *b).collect();
+        let due: Vec<Button> = self.held.iter().filter(|(_, h)| !h.done && h.cfg.steps.last().is_some_and(|s| now.saturating_sub(h.t0) >= s.ms as u64 + HELD_SLACK_MS)).map(|(b, _)| *b).collect();
         for b in due {
             let h = self.held.get_mut(&b).unwrap();
             h.done = true;
@@ -237,7 +239,7 @@ impl Engine {
         if let Some(a) = &h.running { return self.stop(a, b); }
         if h.done { return vec![]; } // a última ação já rodou inteira
         let el = self.now.saturating_sub(h.t0);
-        let a = h.cfg.steps.iter().rev().find(|s| s.ms as u64 <= el).map(|s| s.action.clone()).unwrap_or_else(|| (*h.cfg.normal).clone());
+        let a = h.cfg.steps.iter().rev().find(|s| s.ms as u64 + HELD_SLACK_MS <= el).map(|s| s.action.clone()).unwrap_or_else(|| (*h.cfg.normal).clone());
         self.tap(&a, b)
     }
     /// Roda o default do chord agora (pressionar) e marca como disparado; o soltar do botão libera.
@@ -555,11 +557,19 @@ Middle = "PrevLayer"
     }
 
     #[test]
+    fn held_step_is_reached_10ms_late() {
+        for (ms, k) in [(509, "n"), (510, "a"), (1009, "a"), (1010, "b")] {
+            let mut e = one(held(|_| {}));
+            assert_eq!(held_for(&mut e, ms), (vec![], tap(k)), "{ms} ms");
+        }
+    }
+
+    #[test]
     fn held_last_action_starts_at_its_time_and_ends_on_release() {
         let mut e = one(held(|_| {}));
         e.tick(0); e.handle(X1, true);
-        assert_eq!(e.tick(1499), vec![]);
-        assert_eq!(e.tick(1500), vec![Out::KeyDown("c".into())]);
+        assert_eq!(e.tick(1509), vec![]);
+        assert_eq!(e.tick(1510), vec![Out::KeyDown("c".into())]);
         assert_eq!(e.tick(1700), vec![]);                       // só uma vez
         assert_eq!(e.handle(X1, false), vec![Out::KeyUp("c".into())]);
     }
@@ -581,7 +591,7 @@ Middle = "PrevLayer"
             assert_eq!(e.handle(X1, false), vec![Out::KeyUp(k.into())]);
         }
         let mut e = one(held(|c| c.abort = HeldAbort::Normal));      // mover depois da última começar não muda nada
-        e.tick(0); e.handle(X1, true); e.tick(1500);
+        e.tick(0); e.handle(X1, true); e.tick(1510);
         assert_eq!(e.moved(50), vec![]);
         assert_eq!(e.handle(X1, false), vec![Out::KeyUp("c".into())]);
         let mut e = one(held(|_| {}));                                // abort desligado: mover não faz nada

@@ -45,6 +45,13 @@ def check(nome, cond, ev): r.append(cond); print("PASS" if cond else "FAIL", nom
 codes = lambda ev: [(c, v) for _, c, v in ev]
 taps = lambda k: [(k, 1), (k, 0)]
 
+edge = run([("490", hold(490)), ("530", hold(530)), ("990", hold(990)), ("1030", hold(1030)), ("1480", hold(1480)), ("1540", hold(1540))])
+# a precisão de ±5 ms está nos testes do core; aqui o sleep do Python na VM já soma ~10 ms, então uso margem
+check("fronteira: 490 => n; 530 => a; 990 => a; 1030 => b",
+      [codes(edge[k])[0][0] for k in ("490", "530", "990", "1030")] == [N, A, A, B], edge)
+check("fronteira da última: 1480 ms ainda é b; 1540 ms => c", codes(edge["1480"]) == [(B, 1), (B, 0)] and codes(edge["1540"]) == [(C, 1), (C, 0)], (edge["1480"], edge["1540"]))
+
+
 base = run([("100", hold(100)), ("300", hold(300)), ("700", hold(700)), ("1200", hold(1200)), ("1800", hold(1800)),
             ("1000m200", hold(900, 200)), ("1800m700", hold(1800, 700)), ("1800m1700", hold(1800, 1700))])
 check("curto (100/300 ms) => n ao SOLTAR", all(codes(base[k]) == taps(N) and base[k][0][0] >= int(k) - 10 for k in ("100", "300")), base)

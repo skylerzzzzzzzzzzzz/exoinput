@@ -22,7 +22,7 @@
 - [x] Captura evdev + saída uinput (X11 e Wayland)
 - [x] Teste ponta a ponta (`linux/tests/e2e.py`, 7/7 na VM Ubuntu e na VM Arch)
 - [x] Perfil por janela: GNOME Wayland (extensão, testado), com e sem app em foco
-- [~] Perfil por janela: X11 (`xdotool`), sway, Hyprland, KDE Wayland (`kdotool`)
+- [~] Perfil por janela: X11 (`xdotool`), sway, Hyprland, KDE Wayland (`kdotool`)  <- VM Arch com KDE + Hyprland pronta, testando
 - [~] Repeat e slow down com eventos reais (só testados no `core`)
 - [ ] Ações de janela via IPC do compositor (hoje são atalhos GNOME/KDE)
 - [ ] Intervalo do repeat configurável (fixo em 50 ms)
@@ -42,8 +42,9 @@
 - [ ] Renomear perfil existente
 
 ## GUI (egui)
-- [~] Em desenvolvimento
-- [ ] Verificada com screenshots, tema Material 3 claro/escuro
+- [x] Compila e abre no Plasma Wayland (Arch): perfis, camadas 1–5, tabela de botões, Salvar/Carregar, engrenagem de configurações
+- [~] Tema Material 3 claro/escuro (código existe, falta ver nos screenshots)
+- [ ] Parâmetros por ação (timing das teclas, fator do slow) e seletor de app: conferir na tela
 
 ## Fora de escopo
 - macOS: removido a pedido.

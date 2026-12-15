@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 pub mod apps;
 pub mod edit;
+pub mod theme;
 pub use apps::running_gui_apps;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord)]

@@ -1,0 +1,9 @@
+[package]
+name = "xmbc-gui"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+xmbc-core = { path = "../core" }
+eframe = "0.38"
+toml = "0.8"

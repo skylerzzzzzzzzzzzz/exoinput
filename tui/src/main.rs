@@ -258,7 +258,11 @@ fn switch_text(on: bool, l: Lang) -> String {
 
 fn main() -> std::io::Result<()> {
     exoinput_core::migrate_old_config();
-    let path = std::env::args().nth(1).unwrap_or_else(|| { eprintln!("uso: exoinput-tui <config.toml>"); std::process::exit(2) });
+    // sem argumento, o mesmo config padrão da GUI
+    let path = std::env::args().nth(1).unwrap_or_else(|| {
+        let h = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
+        format!("{h}/.config/exoinput/config.toml")
+    });
     // arquivo inexistente = config vazia; arquivo inválido aborta para não sobrescrevê-lo ao salvar
     let cfg = match std::fs::read_to_string(&path) {
         Ok(s) => Config::from_toml(&s).unwrap_or_else(|e| { eprintln!("{path}: {e}"); std::process::exit(1) }),

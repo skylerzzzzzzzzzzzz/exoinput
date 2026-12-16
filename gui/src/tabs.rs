@@ -59,10 +59,10 @@ pub fn options(ui: &mut Ui, p: &mut Profile, l: Lang) {
     opt_u32(ui, l.t("Ignorar rolagem horizontal remapeada repetida por", "Ignore repeated remapped horizontal scroll for"), &mut p.opts.ignore_h_ms, 400, "ms");
     ui.horizontal(|ui| {
         ui.label(l.t("Trocar botões primário e secundário", "Switch primary and secondary mouse buttons"));
-        egui::ComboBox::from_id_salt("swap").selected_text(if p.opts.swap_buttons { l.t("Trocados", "Switched") } else { l.t("Padrão", "Default") }).show_ui(ui, |ui| {
+        crate::bare_combo(ui, |ui| { egui::ComboBox::from_id_salt("swap").selected_text(if p.opts.swap_buttons { l.t("Trocados", "Switched") } else { l.t("Padrão", "Default") }).show_ui(ui, |ui| {
             ui.selectable_value(&mut p.opts.swap_buttons, false, l.t("Padrão", "Default"));
             ui.selectable_value(&mut p.opts.swap_buttons, true, l.t("Trocados", "Switched"));
-        });
+        }); });
     });
     unsupported(ui, l.t("Ativar teclas modificadoras de trava de eixo", "Enable axis locking modifier keys"), l);
     unsupported(ui, l.t("Desativar teclas modificadoras de camada neste perfil", "Disable layer modifier keys for this profile"), l);

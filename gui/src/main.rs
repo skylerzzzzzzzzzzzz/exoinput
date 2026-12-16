@@ -33,16 +33,17 @@ fn visuals(r: &Roles, dark: bool, radius: u8, opacity: f32, neutral: bool, adwai
     let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
     let (primary, on_primary, on_surface, outline) = (c32(r.primary), c32(r.on_primary), c32(r.on_surface), c32(r.outline));
     let mixc = exoinput_core::system::mix;
-    let (line, ctrl) = (c32(mixc(r.outline, r.surface, 0.62)), c32(mixc(r.outline, r.surface, 0.38)));
+    // Adwaita: borda de controle = @borders (RGB(0 0 6/15%)); separadores/cartões ainda mais claros (cartão do libadwaita quase não tem borda)
+    let (line, ctrl) = if adwaita { (c32(mixc(r.outline, r.surface, 0.55)), c32(r.outline)) } else { (c32(mixc(r.outline, r.surface, 0.62)), c32(mixc(r.outline, r.surface, 0.38))) };
     v.panel_fill = c32(r.surface).gamma_multiply(opacity);
     v.window_fill = c32(r.surface_container);
-    v.extreme_bg_color = c32(r.surface_container);
+    v.extreme_bg_color = if adwaita { c32(mixc(r.surface_container, r.on_surface, 0.10)) } else { c32(r.surface_container) }; // Adwaita entry = currentColor 10%
     v.faint_bg_color = c32(r.surface_container);
     v.error_fg_color = c32(r.error);
-    v.selection.bg_fill = if adwaita { c32(mixc(r.surface_container, r.on_surface, 0.16)) } else { primary };
+    v.selection.bg_fill = if adwaita { c32(mixc(r.surface_container, r.on_surface, 0.24)) } else { primary }; // botão ligado do Adwaita 1.10 = currentColor 30% (x 80% de alfa)
     v.selection.stroke.color = if adwaita { on_surface } else { on_primary };
     v.window_corner_radius = egui::CornerRadius::same(radius);
-    let rad = egui::CornerRadius::same(if neutral { radius.min(8) } else { radius }); // GTK/Qt: botões menos redondos que o M3
+    let rad = egui::CornerRadius::same(if neutral { radius.min(9) } else { radius }); // GTK/Qt: botões menos redondos que o M3 (Adwaita: 9)
 
     let w = &mut v.widgets;
     w.noninteractive.bg_stroke.color = if adwaita { line } else if neutral { outline } else { c32(r.outline_variant) }; // M3: linhas/cartões com contorno suave
@@ -54,8 +55,10 @@ fn visuals(r: &Roles, dark: bool, radius: u8, opacity: f32, neutral: bool, adwai
     // Botões "tonais" do M3 = secondary-container (texto on_secondary_container) com camada de estado; nos GTK/Qt ficam em cinza do sistema.
     // O egui usa fg_stroke de `inactive` também para texto solto (abas, menus, checkbox), então tem de contrastar com a superfície.
     let tonal = |t: f32| if neutral { c32(r.surface_container).lerp_to_gamma(on_surface, t) } else { c32(r.secondary_container).lerp_to_gamma(c32(r.on_secondary_container), t) };
-    for (s, t) in [(&mut w.inactive, 0.2), (&mut w.hovered, 0.28), (&mut w.active, 0.36), (&mut w.open, 0.2)] {
-        s.weak_bg_fill = tonal(if neutral { t * 0.45 } else { t - 0.2 }); s.bg_fill = s.weak_bg_fill; s.fg_stroke.color = on_surface;
+    // fundo dos botões: M3 = secondary-container; Adwaita 1.10 = currentColor 10% (hover 15%, apertado 30%); outros neutros = cinza do tema
+    let (a0, a1, a2) = if adwaita { (0.08, 0.12, 0.24) } else if neutral { (0.09, 0.126, 0.162) } else { (0.0, 0.08, 0.16) };
+    for (s, a) in [(&mut w.inactive, a0), (&mut w.hovered, a1), (&mut w.active, a2), (&mut w.open, a0)] {
+        s.weak_bg_fill = tonal(a); s.bg_fill = s.weak_bg_fill; s.fg_stroke.color = on_surface;
     }
     v
 }
@@ -130,7 +133,7 @@ fn system_font(family: &str) -> Option<(Vec<u8>, u32)> {
     Some((std::fs::read(file).ok()?, idx))
 }
 
-fn apply_font(ctx: &egui::Context, family: &str, size: f32, m3: bool) {
+fn apply_font(ctx: &egui::Context, family: &str, size: f32, m3: bool, bold_buttons: bool) {
     let mut fd = egui::FontDefinitions::default();
     m3::install(&mut fd, m3 && family.is_empty()); // Roboto é a fonte do M3, a menos que o theme.toml/sistema peça outra
     if let Some((bytes, index)) = system_font(family).filter(|_| !m3 || !family.is_empty()) {
@@ -157,7 +160,7 @@ fn apply_font(ctx: &egui::Context, family: &str, size: f32, m3: bool) {
     ctx.all_styles_mut(|s| { // todos os temas (claro e escuro têm estilos separados)
         for (ts, f) in s.text_styles.iter_mut() {
             f.size = if *ts == egui::TextStyle::Heading { (size * 1.25).round() } else { size };
-            if *ts == egui::TextStyle::Heading { f.family = egui::FontFamily::Name("bold".into()); }
+            if *ts == egui::TextStyle::Heading || (bold_buttons && *ts == egui::TextStyle::Button) { f.family = egui::FontFamily::Name("bold".into()); }
         }
         // espaço para respirar e alvos de clique de 32 px; o tamanho não depende do tema
         s.spacing.item_spacing = egui::vec2(10.0, 8.0);
@@ -169,18 +172,25 @@ fn apply_font(ctx: &egui::Context, family: &str, size: f32, m3: bool) {
     });
 }
 
+/// Combo sem contorno: egui desenha o botão do combo com uma borda; como os chips/pílulas do resto da UI são só fundo tonal, zeramos o stroke só aqui.
+pub(crate) fn bare_combo<R>(ui: &mut egui::Ui, f: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.scope(|ui| {
+        let w = &mut ui.visuals_mut().widgets;
+        for s in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] { s.bg_stroke = egui::Stroke::NONE; }
+        f(ui)
+    }).inner
+}
+
 /// Texto secundário: mesmo tamanho do resto, só mais apagado.
 /// Chave liga/desliga para os temas sem Material 3 (o M3 usa `m3::switch`): trilho arredondado, bolinha que desliza; ligada usa `accent` (no Adwaita, o azul do tema).
 fn toggle(ui: &mut egui::Ui, on: &mut bool, accent: Color32) -> egui::Response {
-    let (rect, mut resp) = ui.allocate_exact_size(egui::vec2(38.0, 20.0), egui::Sense::click());
+    let (rect, mut resp) = ui.allocate_exact_size(egui::vec2(46.0, 26.0), egui::Sense::click()); // libadwaita: trilho 46x26, padding 3, bolinha 20
     if resp.clicked() { *on = !*on; resp.mark_changed(); }
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), *on, ""));
     let t = ui.ctx().animate_bool_with_time(resp.id, *on, 0.12);
-    let v = ui.style().interact_selectable(&resp, *on);
-    let off = ui.visuals().widgets.inactive.bg_fill;
-    let (r, x) = (rect.height() / 2.0, egui::lerp(rect.left() + rect.height() / 2.0..=rect.right() - rect.height() / 2.0, t));
-    ui.painter().rect(rect, r, off.lerp_to_gamma(accent, t), egui::Stroke::new(1.0, v.bg_stroke.color), egui::StrokeKind::Inside);
-    ui.painter().circle_filled(egui::pos2(x, rect.center().y), r - 3.0, if *on { Color32::WHITE } else { ui.visuals().text_color() });
+    let (r, x) = (rect.height() / 2.0, egui::lerp(rect.left() + 13.0..=rect.right() - 13.0, t));
+    ui.painter().rect(rect, r, if *on { accent } else { ui.visuals().widgets.inactive.weak_bg_fill }, egui::Stroke::new(1.0, ui.visuals().widgets.inactive.bg_stroke.color), egui::StrokeKind::Inside);
+    ui.painter().circle_filled(egui::pos2(x, rect.center().y), 10.0, Color32::from_gray(0xf4));
     resp
 }
 
@@ -195,9 +205,9 @@ fn switch_row(ui: &mut egui::Ui, m3: &Option<Roles>, accent: Color32, on: &mut b
 fn note(ui: &mut egui::Ui, s: impl Into<String>) { ui.add(egui::Label::new(egui::RichText::new(s).weak()).wrap()); }
 
 fn pick<T: PartialEq + Copy + Debug>(ui: &mut egui::Ui, id: impl std::hash::Hash + Debug, cur: &mut T, list: &[T]) {
-    egui::ComboBox::from_id_salt(id).selected_text(format!("{cur:?}")).show_ui(ui, |ui| {
+    bare_combo(ui, |ui| egui::ComboBox::from_id_salt(id).selected_text(format!("{cur:?}")).show_ui(ui, |ui| {
         for x in list { ui.selectable_value(cur, *x, format!("{x:?}")); }
-    });
+    }));
 }
 
 /// Edita os parâmetros da ação; devolve a ação (possivelmente alterada).
@@ -239,7 +249,7 @@ struct App {
     path: String,
     ui: UiConfig,
     ap: Appearance,
-    font_key: Option<(String, u32, bool)>,
+    font_key: Option<(String, u32, bool, bool)>,
     seed_buf: String,
     settings: bool,
     /// Scroll Lock ligado no daemon
@@ -288,13 +298,12 @@ impl App {
     fn apply_look(&mut self, ctx: &egui::Context) {
         let l = &self.ap.look;
         let (fam, size) = self.ap.font();
-        let key = (fam, size.to_bits(), self.ui.theme.is_m3());
-        if self.font_key.as_ref() != Some(&key) { apply_font(ctx, &key.0, size, key.2); self.font_key = Some(key); }
-        let dark = self.ap.dark;
-        // cantos: theme.toml, exceto nos temas do sistema onde vale o raio do tema (botões até 8; janela/popups pelo menos 12).
-        // No GTK -> Adwaita a seleção vira pílula cinza e as bordas ficam claras, como no libadwaita (ver `visuals`).
         let adw = self.ui.theme == ThemeKind::Gtk && self.ui.gtk_source == GtkSource::Adwaita;
-        let rad = if self.ui.theme.is_system() { self.ap.radius().unwrap_or(l.window.radius).max(12) } else { l.window.radius };
+        let key = (fam, size.to_bits(), self.ui.theme.is_m3(), adw);
+        if self.font_key.as_ref() != Some(&key) { apply_font(ctx, &key.0, size, key.2, key.3); self.font_key = Some(key); }
+        let dark = self.ap.dark;
+        // cantos: theme.toml; nos temas do sistema vale o raio do tema (botões até 9; janela/popups). Adwaita 1.10: janela/popover 15, botão 9, cartão 12.
+        let rad = if adw { 15 } else if self.ui.theme.is_system() { self.ap.radius().unwrap_or(l.window.radius).max(12) } else { l.window.radius };
         let v = match &self.ap.roles {
             Some(r) => visuals(r, dark, rad, l.window.opacity, self.ui.theme.is_system(), adw),
             None => plain_visuals(dark, rad, l.window.opacity),
@@ -402,9 +411,12 @@ impl App {
                             }
                         });
                     }
+                    let adw = self.ui.theme == ThemeKind::Gtk && self.ui.gtk_source == GtkSource::Adwaita;
                     if self.ui.theme.is_system() {
                         note(ui, format!("{}: {}", l.t("cores, fonte e claro/escuro vêm do sistema", "colors, font and light/dark come from the system"), self.ap.sys_origin(l).unwrap_or_else(|| "…".into())));
-                    } else { switch_row(ui, &m3, acc, &mut self.ui.dark, l.t("Escuro", "Dark")); }
+                    }
+                    // Adwaita escuro existe: só nesse tema do sistema o switch claro/escuro do app vale (no GTK instalado e no Qt manda o sistema)
+                    if !self.ui.theme.is_system() || adw { switch_row(ui, &m3, acc, &mut self.ui.dark, l.t("Escuro", "Dark")); }
                     if self.ui.theme.is_m3() { note(ui, l.t("Material 3: fonte Roboto, ícones e componentes do M3 (só neste tema).", "Material 3: Roboto font, icons and M3 components (this theme only).")); }
                     if self.ui.theme == ThemeKind::Matugen {
                         match self.ap.source() {
@@ -486,7 +498,10 @@ impl App {
             for (i, (name, sub, off)) in rows.iter().enumerate() {
                 // linha inteira clicável, com o selecionado em destaque tonal (M3 = secondary-container; os outros = cinza do tema)
                 let sel_fill = match &m3 { Some(r) => c32(r.secondary_container),
-                    None if self.ui.theme == ThemeKind::Gtk && self.ui.gtk_source == GtkSource::Adwaita => ui.visuals().selection.bg_fill,
+                    None if self.ui.theme == ThemeKind::Gtk && self.ui.gtk_source == GtkSource::Adwaita => match &self.ap.roles {
+                        Some(r) => c32(exoinput_core::system::mix(exoinput_core::system::mix(r.surface, r.on_surface, 0.06), r.on_surface, 0.08)),
+                        None => ui.visuals().selection.bg_fill,
+                    },
                     None => ui.visuals().widgets.hovered.weak_bg_fill };
                 let fill = if self.sel == i { sel_fill } else { Color32::TRANSPARENT };
                 let mut sw = false;
@@ -503,7 +518,7 @@ impl App {
                         ui.vertical(|ui| {
                             ui.horizontal(|ui| {
                                 if up && self.live_profile == *name { ui.colored_label(hi, "●").on_hover_text(l.t("perfil ativo agora", "active right now")); }
-                                let t = egui::RichText::new(name).family(egui::FontFamily::Name("bold".into()));
+                                let t = egui::RichText::new(name); // linha de sidebar é peso normal no Adwaita
                                 ui.label(if *off { t.strikethrough() } else { t });
                             });
                             ui.label(egui::RichText::new(sub).color(dim));
@@ -593,11 +608,11 @@ impl App {
                 let first = ui.label(&name);
                 let cur = edit::get_mapping(&mut self.cfg, self.sel, self.layer, *b);
                 let mut next = cur.clone();
-                let combo = egui::ComboBox::from_id_salt(("kind", i)).width(210.0).selected_text(edit::label(&cur, l)).show_ui(ui, |ui| {
+                let combo = bare_combo(ui, |ui| egui::ComboBox::from_id_salt(("kind", i)).width(210.0).selected_text(edit::label(&cur, l)).show_ui(ui, |ui| {
                     for k in &self.kinds {
                         if ui.selectable_label(disc(k) == disc(&cur), edit::label(k, l)).clicked() && disc(k) != disc(&cur) { next = k.clone(); }
                     }
-                });
+                }));
                 let par = ui.horizontal(|ui| { next = params(ui, i, next.clone(), l); });
                 if lvl > 0.0 {
                     let row = first.rect.union(combo.response.rect).union(par.response.rect).expand2(egui::vec2(8.0, 3.0));
@@ -642,8 +657,12 @@ impl eframe::App for App {
         }
         if self.settings { self.settings_page(ui); return; }
         let l = self.ui.lang;
-        let (m3, sys) = (self.m3(), self.ui.theme.is_system());
-        egui::Panel::top("top").frame(egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(12, 10))).show(ui, |ui| ui.horizontal(|ui| {
+        let adw = self.ui.theme == ThemeKind::Gtk && self.ui.gtk_source == GtkSource::Adwaita;
+        let (m3, sys) = (self.m3(), self.ui.theme.is_system() && !adw); // no Adwaita o claro/escuro é o switch do app, não o do sistema
+        // headerbar do libadwaita 1.10: #ffffff no claro, #2e2e32 no escuro (o mesmo tom do sidebar), diferente do corpo da janela
+        let top_frame = { let f = egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(12, 10));
+            match (adw, &self.ap.roles) { (true, Some(r)) => f.fill(c32(if self.ap.dark { exoinput_core::system::mix(r.surface, r.on_surface, 0.06) } else { r.surface_container })), _ => f } };
+        egui::Panel::top("top").frame(top_frame).show(ui, |ui| ui.horizontal(|ui| {
             let (save_t, load_t, set_t) = (l.t("Aplicar", "Apply"), l.t("Carregar", "Load"), l.t("Configurações", "Settings"));
             let (save, load, set) = match &m3 {
                 Some(r) => (m3::pill(ui, r, Some(m3::ic::CHECK), save_t, true).on_hover_text(l.t("Salva e o daemon passa a usar já", "Saves, and the daemon starts using it right away")).clicked(), m3::pill(ui, r, Some(m3::ic::LOAD), load_t, false).clicked(),
@@ -693,7 +712,7 @@ impl eframe::App for App {
         // Adwaita: barra lateral num tom de gráfico (sidebar_bg_color), um pouco mais escura que a janela
         let mut side_frame = egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::same(14));
         if self.ui.theme == ThemeKind::Gtk && self.ui.gtk_source == GtkSource::Adwaita {
-            if let Some(r) = &self.ap.roles { side_frame = side_frame.fill(c32(exoinput_core::system::mix(r.surface, r.on_surface, 0.07))); }
+            if let Some(r) = &self.ap.roles { side_frame = side_frame.fill(c32(exoinput_core::system::mix(r.surface, r.on_surface, 0.06))); }
         }
         egui::Panel::left(("profiles", side as u32)).frame(side_frame).resizable(true).default_size(side).size_range(180.0..=600.0).show(ui, |ui| self.sidebar(ui));
         let m3 = self.m3();

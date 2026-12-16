@@ -49,7 +49,8 @@ impl App {
     }
     /// Nos temas GTK/Qt quem decide é o sistema.
     fn flip_dark(&mut self) {
-        if self.ui.theme.is_system() { self.say(Ok(self.ui.lang.t("claro/escuro segue o tema do sistema", "light/dark follows the system theme"))); return; }
+        let adw = self.ui.theme == theme::ThemeKind::Gtk && self.ui.gtk_source == theme::GtkSource::Adwaita; // Adwaita escuro existe: segue o switch do app
+        if self.ui.theme.is_system() && !adw { self.say(Ok(self.ui.lang.t("claro/escuro segue o tema do sistema", "light/dark follows the system theme"))); return; }
         self.ui.dark = !self.ui.dark; self.save_ui()
     }
     fn save_ui(&mut self) { if let Err(e) = self.ui.save() { self.say(Err(format!("ui.toml: {e}"))); } }

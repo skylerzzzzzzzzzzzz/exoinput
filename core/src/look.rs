@@ -253,7 +253,7 @@ pub struct Appearance {
     sys_err: Option<Msg>,
     sys_job: Option<Receiver<Result<Sys, Msg>>>,
     sys_at: Instant,
-    sys_src: Option<(GtkSource, QtSource)>,
+    sys_src: Option<(GtkSource, QtSource, Option<bool>)>,
     kind: ThemeKind,
     main: Option<PathBuf>,
     files: Vec<PathBuf>,
@@ -331,13 +331,15 @@ impl Appearance {
         self.kind = ui.theme;
         if ui.theme.is_system() {
             // gsettings/arquivos fora da thread da UI; relê a cada 3 s, ou na hora se mudou o tema ou a fonte dele
-            let src = (ui.gtk_source, ui.qt_source);
+            // Adwaita (só ele) segue o switch claro/escuro do app; o GTK instalado e o Qt seguem o sistema
+            let adk = if ui.theme == ThemeKind::Gtk && ui.gtk_source == GtkSource::Adwaita { Some(ui.dark) } else { None };
+            let src = (ui.gtk_source, ui.qt_source, adk);
             let theme_changed = self.key.as_ref().map_or(true, |k| k.0 != ui.theme);
             let src_changed = self.sys_src != Some(src);
             if self.sys_job.is_none() && (self.sys_at.elapsed() > Duration::from_secs(3) || theme_changed || src_changed) {
                 let gtk = ui.theme == ThemeKind::Gtk;
                 let (tx, rx) = channel();
-                std::thread::spawn(move || { let _ = tx.send(if gtk { system::gtk(src.0) } else { system::qt(src.1) }); });
+                std::thread::spawn(move || { let _ = tx.send(if gtk { system::gtk(src.0, src.2) } else { system::qt(src.1) }); });
                 self.sys_job = Some(rx); self.sys_at = Instant::now(); self.sys_src = Some(src);
                 if theme_changed || src_changed { self.sys = None; self.sys_err = None; }
             }

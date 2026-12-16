@@ -63,10 +63,10 @@ pub fn parse_define_colors(css: &str, defs: &mut HashMap<String, String>) {
 /// Primeiro nome da lista que resolve para uma cor (nomes do libadwaita primeiro, depois os do GTK 3).
 fn pick(defs: &HashMap<String, String>, names: &[&str]) -> Option<Rgb> { names.iter().find_map(|n| css_color(&format!("@{n}"), defs, 0)) }
 
-/// Padrão do libadwaita (o que um GNOME sem tema próprio mostra).
-fn adwaita(dark: bool) -> [(&'static str, Rgb); 7] {
-    if dark { [("surface", hx("#242424")), ("on_surface", hx("#ffffff")), ("card", hx("#383838")), ("primary", hx("#3584e4")), ("on_primary", hx("#ffffff")), ("error", hx("#ff7b63")), ("highlight", hx("#f8e45c"))] }
-    else { [("surface", hx("#fafafa")), ("on_surface", hx("#2e2e2e")), ("card", hx("#ffffff")), ("primary", hx("#3584e4")), ("on_primary", hx("#ffffff")), ("error", hx("#c01c28")), ("highlight", hx("#cd9309"))] }
+/// Padrão do libadwaita 1.10 (css extraído de /usr/lib/libadwaita-1.so): window_bg, fg RGB(0 0 6/80%), view/card, borders RGB(0 0 6/15%).
+fn adwaita(dark: bool) -> [(&'static str, Rgb); 8] {
+    if dark { [("surface", hx("#222226")), ("on_surface", hx("#ffffff")), ("card", hx("#343437")), ("primary", hx("#3584e4")), ("on_primary", hx("#ffffff")), ("error", hx("#ff7b63")), ("highlight", hx("#f8e45c")), ("borders", hx("#434347"))] }
+    else { [("surface", hx("#fafafb")), ("on_surface", hx("#323237")), ("card", hx("#ffffff")), ("primary", hx("#3584e4")), ("on_primary", hx("#ffffff")), ("error", hx("#c01c28")), ("highlight", hx("#cd9309")), ("borders", hx("#e0e0e4"))] }
 }
 
 pub fn gnome_accent(name: &str) -> Option<Rgb> {
@@ -82,7 +82,7 @@ pub fn gtk_roles(defs: &HashMap<String, String>, dark: Option<bool>, accent: Opt
     let surface = surface.unwrap_or(g("surface"));
     let on_surface = pick(defs, &["window_fg_color", "theme_fg_color", "fg_color"]).unwrap_or(g("on_surface"));
     let primary = pick(defs, &["accent_bg_color", "theme_selected_bg_color", "selected_bg_color"]).or(accent).unwrap_or(g("primary"));
-    let outline = pick(defs, &["borders"]).unwrap_or_else(|| mix(on_surface, surface, 0.6));
+    let outline = pick(defs, &["borders"]).unwrap_or(g("borders"));
     (Roles {
         primary, surface, on_surface,
         on_primary: pick(defs, &["accent_fg_color", "theme_selected_fg_color", "selected_fg_color"]).unwrap_or(g("on_primary")),
@@ -133,7 +133,7 @@ fn gtk_dark(cfg: &Path, theme: &str) -> Option<bool> {
 /// Padrão do libadwaita como tema: paleta (esquema/destaque do sistema), fonte e raio do GNOME.
 fn adwaita_sys(dark: Option<bool>, accent: Option<Rgb>) -> Sys {
     let (roles, dark) = gtk_roles(&HashMap::new(), dark, accent);
-    Sys { roles, dark, font: Some(("Adwaita Sans".into(), px(11.0))), origin: Msg::raw("Adwaita (GNOME)"), radius: Some(6) }
+    Sys { roles, dark, font: Some(("Adwaita Sans".into(), px(11.0))), origin: Msg::raw("Adwaita (GNOME)"), radius: Some(9) }
 }
 
 /// `border-radius: Npx` de uma regra cujo seletor começa com `button` (`button`, `button:hover`...); a última regra do texto vence.
@@ -151,11 +151,11 @@ pub fn parse_gtk_radius(css: &str) -> Option<u8> {
     out
 }
 
-/// `Adwaita`: paleta/fonte do libadwaita (sem ler tema instalado); `Installed`: lê o GTK instalado.
-pub fn gtk(source: GtkSource) -> Result<Sys, Msg> {
+/// `Adwaita`: paleta/fonte do libadwaita (sem ler tema instalado), com o claro/escuro que vier no `dark` (None = gsettings); `Installed`: lê o GTK instalado (o claro/escuro é o do sistema).
+pub fn gtk(source: GtkSource, dark: Option<bool>) -> Result<Sys, Msg> {
     let cfg = config_dir().ok_or(Msg::new("sem HOME", "no HOME"))?;
     let accent = gsettings("accent-color").and_then(|n| gnome_accent(&n));
-    if source == GtkSource::Adwaita { return Ok(adwaita_sys(gtk_dark(&cfg, ""), accent)); }
+    if source == GtkSource::Adwaita { return Ok(adwaita_sys(dark.or_else(|| gtk_dark(&cfg, "")), accent)); }
     let theme = gsettings("gtk-theme").or_else(|| gtk_ini(&cfg, "gtk-theme-name")).unwrap_or_default();
     let dark = gtk_dark(&cfg, &theme);
     let mut defs = HashMap::new();
@@ -285,9 +285,9 @@ mod tests {
     fn gtk_defaults_follow_the_scheme_and_accent() {
         let none = HashMap::new();
         let (dk, isdark) = gtk_roles(&none, Some(true), gnome_accent("green"));
-        assert!(isdark && dk.surface == (0x24, 0x24, 0x24) && dk.primary == (0x3a, 0x94, 0x4a));
+        assert!(isdark && dk.surface == (0x22, 0x22, 0x26) && dk.primary == (0x3a, 0x94, 0x4a));
         let (lt, isdark) = gtk_roles(&none, None, None);
-        assert!(!isdark && lt.surface == (0xfa, 0xfa, 0xfa) && lt.primary == (0x35, 0x84, 0xe4));
+        assert!(!isdark && lt.surface == (0xfa, 0xfa, 0xfb) && lt.primary == (0x35, 0x84, 0xe4));
         for r in [&dk, &lt] { assert!(contrast(r.on_surface, r.surface) >= 7.0 && contrast(r.on_surface_variant, r.surface) >= 3.0); }
     }
 
@@ -335,7 +335,7 @@ mod tests {
     /// Roda de verdade nesta máquina; só confere que não quebra e que o resultado é legível.
     #[test]
     fn real_system_if_present() {
-        for r in [gtk(GtkSource::Installed), gtk(GtkSource::Adwaita), qt(QtSource::Kde), qt(QtSource::Installed)].into_iter().flatten() {
+        for r in [gtk(GtkSource::Installed, None), gtk(GtkSource::Adwaita, None), qt(QtSource::Kde), qt(QtSource::Installed)].into_iter().flatten() {
             assert!(contrast(r.roles.on_surface, r.roles.surface) >= 3.0, "{}", r.origin.t(Lang::Pt));
         }
     }
@@ -343,11 +343,11 @@ mod tests {
     #[test]
     fn adwaita_mode_is_the_libadwaita_default() {
         let d = adwaita_sys(Some(true), None);
-        assert!(d.dark && d.radius == Some(6) && d.origin.t(Lang::En) == "Adwaita (GNOME)");
+        assert!(d.dark && d.radius == Some(9) && d.origin.t(Lang::En) == "Adwaita (GNOME)");
         assert_eq!(d.font, Some(("Adwaita Sans".into(), 14.7)));
-        assert_eq!((d.roles.surface, d.roles.surface_container, d.roles.on_surface, d.roles.primary, d.roles.error), ((0x24, 0x24, 0x24), (0x38, 0x38, 0x38), (255, 255, 255), (0x35, 0x84, 0xe4), (0xff, 0x7b, 0x63)));
+        assert_eq!((d.roles.surface, d.roles.surface_container, d.roles.on_surface, d.roles.primary, d.roles.error, d.roles.outline), ((0x22, 0x22, 0x26), (0x34, 0x34, 0x37), (255, 255, 255), (0x35, 0x84, 0xe4), (0xff, 0x7b, 0x63), (0x43, 0x43, 0x47)));
         let l = adwaita_sys(Some(false), None);
-        assert!(!l.dark && l.roles.surface == (0xfa, 0xfa, 0xfa) && l.roles.surface_container == (255, 255, 255) && l.roles.on_surface == (0x2e, 0x2e, 0x2e));
+        assert!(!l.dark && l.roles.surface == (0xfa, 0xfa, 0xfb) && l.roles.surface_container == (255, 255, 255) && l.roles.on_surface == (0x32, 0x32, 0x37) && l.roles.outline == (0xe0, 0xe0, 0xe4));
         assert_eq!(adwaita_sys(Some(true), gnome_accent("green")).roles.primary, (0x3a, 0x94, 0x4a));
         for r in [&d, &l] { assert!(contrast(r.roles.on_surface, r.roles.surface) >= 7.0); }
     }

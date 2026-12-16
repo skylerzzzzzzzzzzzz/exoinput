@@ -101,6 +101,7 @@ impl App {
             match k {
                 KeyCode::Char('t') => { self.ui.theme = match self.ui.theme { theme::ThemeKind::Default => theme::ThemeKind::Material3, theme::ThemeKind::Material3 => theme::ThemeKind::Matugen, theme::ThemeKind::Matugen => theme::ThemeKind::Gtk, theme::ThemeKind::Gtk => theme::ThemeKind::Qt, theme::ThemeKind::Qt => theme::ThemeKind::Default }; self.save_ui() }
                 KeyCode::Char('d') | KeyCode::Char('m') => self.flip_dark(),
+                KeyCode::Char('u') => { self.ui.tui_theme = !self.ui.tui_theme; self.save_ui(); } // subtema da TUI: liga/desliga
                 KeyCode::Char('e') => self.edit = Some((Field::Seed, self.ui.seed.clone())),
                 KeyCode::Esc | KeyCode::Char('s') => self.settings = false,
                 KeyCode::Char('q') => return true,
@@ -150,7 +151,7 @@ impl App {
 fn draw(f: &mut Frame, app: &mut App) {
     let l = app.ui.lang;
     let look = app.ap.look.clone();
-    let st = theme::styles(app.ap.roles.as_ref(), look.window.opacity < 1.0);
+    let st = theme::styles(app.ui.tui_theme.then_some(app.ap.roles.as_ref()).flatten(), look.window.opacity < 1.0);
     let bt = theme::border_type(&look.tui.border);
     f.render_widget(Block::new().style(st.base), f.area());
     let bordered = |t: String| Block::bordered().border_type(bt).title(t).border_style(st.border).style(st.base);
@@ -159,7 +160,7 @@ fn draw(f: &mut Frame, app: &mut App) {
     let help = match (&app.edit, &app.picker, app.settings) {
         (Some((fl, b)), _, _) => format!("{} {fl:?}: {b}_  {}", l.t("editando", "editing"), l.t("(Enter ok, Esc cancela)", "(Enter ok, Esc cancels)")),
         (_, Some(_), _) => l.t("↑↓ escolher  Enter usa  m/Esc digitar manualmente", "↑↓ choose  Enter uses  m/Esc type it manually").into(),
-        (_, _, true) => format!("{}  {}", l.t("t tema  m claro/escuro  e seed  i idioma  s/Esc volta  q sair", "t theme  m light/dark  e seed  i language  s/Esc back  q quit"), app.msg),
+        (_, _, true) => format!("{}  {}", l.t("t tema  u subtema da TUI liga/desliga  m claro/escuro  e seed  i idioma  s/Esc volta  q sair", "t theme  u TUI subtheme on/off  m light/dark  e seed  i language  s/Esc back  q quit"), app.msg),
         _ => format!("{}  {}", l.t("←→ perfil  espaço liga/desliga  1-5 camada  ↑↓ botão  c tipo  v param  Enter texto  a/d/y perfil  [ ] ordem  p/t/l matcher  w salvar  s config  m claro/escuro  i idioma  q sair",
             "←→ profile  space on/off  1-5 layer  ↑↓ button  c type  v param  Enter text  a/d/y profile  [ ] order  p/t/l matcher  w save  s settings  m light/dark  i language  q quit"), app.msg),
     };

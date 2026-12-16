@@ -358,8 +358,12 @@ impl App {
                     note(ui, l.t("Aumenta ou diminui o app inteiro, texto e botões juntos.", "Makes the whole app bigger or smaller, text and buttons together."));
                 });
                 Self::card(ui, l.t("Subtema da TUI", "TUI subtheme"), |ui| {
-                    note(ui, l.t("A TUI usa as cores do tema escolhido acima; a fonte é a do seu terminal (sem Roboto nem ícones lá).", "The TUI uses the colors of the theme chosen above; the font is your terminal's (no Roboto or icons there)."));
-                    tui_preview(ui, self.ap.roles.as_ref(), &self.ap.look.tui.border, l);
+                    match &m3 {
+                        Some(r) => { ui.horizontal(|ui| { m3::switch(ui, r, &mut self.ui.tui_theme, false); ui.label(l.t("A TUI usa as cores do tema", "The TUI uses the theme colors")); }); }
+                        None => { ui.checkbox(&mut self.ui.tui_theme, l.t("A TUI usa as cores do tema", "The TUI uses the theme colors")); }
+                    }
+                    note(ui, l.t("Ligado: cores do tema escolhido acima. Desligado: cores do seu terminal. A fonte é sempre a do terminal (sem Roboto nem ícones lá).", "On: colors of the theme chosen above. Off: your terminal's colors. The font is always the terminal's (no Roboto or icons there)."));
+                    tui_preview(ui, self.ui.tui_theme.then_some(self.ap.roles.as_ref()).flatten(), &self.ap.look.tui.border, l);
                     note(ui, l.t("Borda e largura da sidebar da TUI: [tui] no theme.toml", "TUI border and sidebar width: [tui] in theme.toml"));
                 });
                 Self::card(ui, l.t("Arquivo de customização", "Customization file"), |ui| {

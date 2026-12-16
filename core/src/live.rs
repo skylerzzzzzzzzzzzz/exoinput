@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 pub enum Live { Btn { b: String, down: bool, action: String }, Profile(String), Reload(bool) }
 
 pub fn sock_path() -> PathBuf {
-    if let Some(p) = std::env::var_os("XMBC_SOCK") { return p.into(); }
+    if let Some(p) = std::env::var_os("XMBC_SOCK").filter(|p| !p.is_empty()) { return p.into(); } // vazio = não definido
     std::env::var_os("XDG_RUNTIME_DIR").map(|d| PathBuf::from(d).join("xmbc.sock")).unwrap_or_else(|| "/tmp/xmbc.sock".into())
 }
 

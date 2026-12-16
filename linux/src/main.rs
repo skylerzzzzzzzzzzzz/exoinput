@@ -115,7 +115,32 @@ fn run_hook(cmd: &str) {
     }
 }
 
+/// Ponteiro absoluto que age como mouse: tablet do QEMU/VM, mesa digitalizadora em modo mouse. Telas touch (BTN_TOUCH) e canetas (BTN_TOOL_PEN) ficam de fora.
+fn absolute_pointer(d: &Device) -> bool {
+    let abs = d.supported_absolute_axes().is_some_and(|a| a.contains(AbsoluteAxisCode::ABS_X) && a.contains(AbsoluteAxisCode::ABS_Y));
+    abs && d.supported_keys().is_some_and(|k| k.contains(KeyCode::BTN_LEFT) && !k.contains(KeyCode::BTN_TOUCH) && !k.contains(KeyCode::BTN_TOOL_PEN))
+}
+
+/// Dispositivo que o daemon captura: mouse relativo, ou ponteiro absoluto "de mouse".
+fn wanted(d: &Device) -> bool {
+    let abs = d.supported_absolute_axes().is_some_and(|a| a.contains(AbsoluteAxisCode::ABS_X) && a.contains(AbsoluteAxisCode::ABS_Y));
+    let btn = d.supported_keys().is_some_and(|k| k.contains(KeyCode::BTN_LEFT));
+    btn && if abs { absolute_pointer(d) } else { d.supported_relative_axes().is_some() }
+}
+
+/// Cópia do tablet só com os eixos absolutos (mesmos limites): a posição passa por aqui, os botões pelo mouse virtual, que é onde a ação mapeada sai.
+/// Os botões existem só para o compositor tratar isto como ponteiro; nunca são emitidos aqui.
+fn mirror_tablet(d: &Device) -> std::io::Result<VirtualDevice> {
+    let mut keys = AttributeSet::<KeyCode>::new();
+    [KeyCode::BTN_LEFT, KeyCode::BTN_RIGHT, KeyCode::BTN_MIDDLE].iter().for_each(|k| keys.insert(*k));
+    let mut b = VirtualDevice::builder()?.name("xmbc virtual tablet").with_keys(&keys)?;
+    for (axis, info) in d.get_absinfo()? { b = b.with_absolute_axis(&evdev::UinputAbsSetup::new(axis, info))?; }
+    b.build()
+}
+
 fn handle_device(mut dev: Device, sh: Arc<Shared>) {
+    // cria a cópia antes de capturar: se falhar, o tablet continua livre para o sistema
+    let mut tab = if absolute_pointer(&dev) { match mirror_tablet(&dev) { Ok(t) => Some(t), Err(e) => { eprintln!("tablet virtual falhou ({e}); {:?} fica livre", dev.name()); return; } } } else { None };
     if let Err(e) = dev.grab() { eprintln!("grab falhou: {e}"); return; }
     let mut acc = [0f32; 2]; // resto fracionário do movimento quando o cursor está lento
     let mut wacc = [0i32; 4]; // resto da roda escalada, em terços (eixos 8, 6, 11, 12)
@@ -123,11 +148,12 @@ fn handle_device(mut dev: Device, sh: Arc<Shared>) {
     let mut sw = [false; 2]; // esquerdo/direito trocados desde o aperto (lembrado até soltar: mudar de perfil no meio não prende o botão)
     loop {
         let evs: Vec<InputEvent> = match dev.fetch_events() { Ok(e) => e.collect(), Err(e) => { eprintln!("device saiu: {e}"); return; } };
-        let mut o = vec![];
+        let (mut o, mut abs) = (vec![], vec![]);
         let mut wheel_mapped = false;
         for ev in evs {
             let (t, c, v) = (ev.event_type(), ev.code(), ev.value());
             if t == EventType::SYNCHRONIZATION { continue; }
+            if t == EventType::ABSOLUTE { abs.push(ev); continue; } // posição do tablet: passa direto para a cópia
             let (c, ev) = if t == EventType::KEY && (c == KeyCode::BTN_LEFT.0 || c == KeyCode::BTN_RIGHT.0) {
                 let i = (c == KeyCode::BTN_RIGHT.0) as usize;
                 if v == 1 { sw[i] = sh.eng.lock().unwrap().profile().opts.swap_buttons; }
@@ -182,6 +208,7 @@ fn handle_device(mut dev: Device, sh: Arc<Shared>) {
             }
             o.push(ev);
         }
+        if let (Some(t), false) = (tab.as_mut(), abs.is_empty()) { let _ = t.emit(&abs); } // posição antes do botão: o clique cai onde o cursor está
         if !o.is_empty() { let _ = sh.out.lock().unwrap().emit(&o); }
     }
 }
@@ -238,10 +265,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let live: Arc<Mutex<HashSet<PathBuf>>> = Default::default();
     loop {
         for (p, d) in evdev::enumerate() {
-            // ponteiro absoluto (tablet do QEMU, tela touch) fica de fora: o daemon só repassa botões e movimento relativo, então capturá-lo congelaria o cursor
-            let absolute = d.supported_absolute_axes().is_some_and(|a| a.contains(AbsoluteAxisCode::ABS_X) && a.contains(AbsoluteAxisCode::ABS_Y));
-            let is_mouse = d.supported_keys().is_some_and(|k| k.contains(KeyCode::BTN_LEFT)) && d.supported_relative_axes().is_some() && !absolute;
-            if !is_mouse || d.name().is_some_and(|n| n.contains("xmbc")) { continue; }
+            if !wanted(&d) || d.name().is_some_and(|n| n.contains("xmbc")) { continue; }
             if !live.lock().unwrap().insert(p.clone()) { continue; }
             eprintln!("capturando {} ({:?})", d.name().unwrap_or("?"), p);
             let (s, l) = (sh.clone(), live.clone());

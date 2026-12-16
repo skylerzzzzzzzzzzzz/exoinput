@@ -30,9 +30,12 @@ pub struct UiConfig {
     pub theme: ThemeKind, pub dark: bool, pub seed: String, #[serde(default = "Lang::detect")] pub lang: Lang,
     /// Zoom da interface (1.0 = 100%); `scale()` limita a 0.75–2.0.
     #[serde(default = "one")] pub scale: f32,
+    /// Subtema da TUI: ligado = a TUI usa as cores do tema escolhido; desligado = cores do próprio terminal.
+    #[serde(default = "yes")] pub tui_theme: bool,
 }
 fn one() -> f32 { 1.0 }
-impl Default for UiConfig { fn default() -> Self { Self { theme: ThemeKind::Default, dark: true, seed: "#6750A4".into(), lang: Lang::detect(), scale: 1.0 } } }
+fn yes() -> bool { true }
+impl Default for UiConfig { fn default() -> Self { Self { theme: ThemeKind::Default, dark: true, seed: "#6750A4".into(), lang: Lang::detect(), scale: 1.0, tui_theme: true } } }
 
 impl UiConfig {
     pub fn scale(&self) -> f32 { if self.scale.is_finite() { self.scale.clamp(0.75, 2.0) } else { 1.0 } }
@@ -117,6 +120,9 @@ dark = false
 seed = \"#112233\"
 ").unwrap();
         assert!(!old.dark && old.seed == "#112233");
+        assert!(old.tui_theme && old.scale() == 1.0); // campos novos: subtema da TUI ligado e zoom 100%
+        let off: UiConfig = toml::from_str(&toml::to_string_pretty(&UiConfig { tui_theme: false, scale: 9.0, ..old.clone() }).unwrap()).unwrap();
+        assert!(!off.tui_theme && off.scale() == 2.0); // o desligado persiste; zoom absurdo é limitado
         let mut u = UiConfig { lang: Lang::Pt, ..old };
         u.lang = u.lang.other();
         let back: UiConfig = toml::from_str(&toml::to_string_pretty(&u).unwrap()).unwrap();

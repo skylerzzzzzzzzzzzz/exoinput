@@ -32,6 +32,7 @@ pub struct App {
     menu: Option<usize>, // ⋮ aberto, item selecionado
     act_edit: bool, // editor de Chord/Held aberto
     help: bool, // janelinha de atalhos aberta (K)
+    help_scroll: usize,
     edit: Option<(Field, String)>,
     picker: Option<(Vec<String>, usize)>, // processos GUI; Enter preenche o matcher process
     msg: String,
@@ -45,7 +46,7 @@ pub struct App {
 
 impl App {
     fn new(cfg: Config, path: String) -> Self {
-        Self { cfg, ui: UiConfig::load(), ap: Appearance::new(), settings: false, err: false, sel: 0, layer: 0, btn: 0, row: 0, menu: Option::None, act_edit: false, help: false,
+        Self { cfg, ui: UiConfig::load(), ap: Appearance::new(), settings: false, err: false, sel: 0, layer: 0, btn: 0, row: 0, menu: Option::None, act_edit: false, help: false, help_scroll: 0,
             edit: Option::None, picker: Option::None, msg: String::new(), path, live: Client::start(|| {}), pulses: Pulses::default(), live_profile: String::new(), lock_on: false }
     }
     fn prof(&mut self) -> &mut Profile { edit::profile_mut(&mut self.cfg, self.sel) }
@@ -298,10 +299,15 @@ impl App {
             return false;
         }
         if self.help {
-            if matches!(k, KeyCode::Esc | KeyCode::Enter | KeyCode::Char('k') | KeyCode::Char('K')) { self.help = false; }
+            match k {
+                KeyCode::Up => self.help_scroll = self.help_scroll.saturating_sub(1),
+                KeyCode::Down => self.help_scroll += 1,
+                KeyCode::Esc | KeyCode::Enter | KeyCode::Char('k') | KeyCode::Char('K') => { self.help = false; self.help_scroll = 0; }
+                _ => {}
+            }
             return false;
         }
-        if matches!(k, KeyCode::Char('k') | KeyCode::Char('K')) { self.help = true; return false; } // atalhos, em qualquer tela (fora de campo de texto)
+        if matches!(k, KeyCode::Char('k') | KeyCode::Char('K')) { self.help = true; self.help_scroll = 0; return false; } // atalhos, em qualquer tela (fora de campo de texto)
         if self.act_edit { self.editor_key(k); return false; }
         if k == KeyCode::Char('u') { self.ui.tui_theme = !self.ui.tui_theme; self.save_ui(); return false; } // subtema da TUI liga/desliga, em qualquer tela
         if k == KeyCode::Char('i') { self.ui.lang = self.ui.lang.other(); self.save_ui(); return false; } // idioma, em qualquer tela
@@ -388,7 +394,7 @@ fn draw(f: &mut Frame, app: &mut App) {
     let (help, msg): (String, &str) = match (&app.edit, &app.picker, app.settings) {
         (Some((fl, b)), _, _) => (format!("{} {fl:?}: {b}_  {}", l.t("editando", "editing"), l.t("(Enter ok, Esc cancela)", "(Enter ok, Esc cancels)")), ""),
         (_, Some(_), _) => (l.t("↑↓ escolher  Enter usa  m/Esc digitar manualmente", "↑↓ choose  Enter uses  m/Esc type it manually").into(), ""),
-        _ if app.help => (l.t("Esc fecha", "Esc closes").into(), &app.msg),
+        _ if app.help => (l.t("↑↓ rolar  Esc fecha", "↑↓ scroll  Esc closes").into(), &app.msg),
         (_, _, true) => (l.t("t tema  u subtema da TUI  m claro/escuro  b perfil por  s/Esc volta  K atalhos",
             "t theme  u TUI subtheme  m light/dark  b profile by  s/Esc back  K keys").into(), &app.msg),
         _ if app.act_edit => (l.t("↑↓ campo  c tipo  K atalhos", "↑↓ field  c type  K keys").into(), &app.msg),
@@ -545,40 +551,65 @@ fn draw(f: &mut Frame, app: &mut App) {
     }
     if app.help {
         let bold = Style::new().add_modifier(Modifier::BOLD | Modifier::UNDERLINED);
+        let sp = l.t("espaço", "Space");
         let head = |s: &str| ListItem::new(Line::from(Span::styled(s.to_string(), bold)));
-        let row = |key: &str, desc: &str| ListItem::new(Line::from(vec![Span::styled(format!("{key:<12}"), st.key), Span::styled(desc.to_string(), st.base)]));
-        let it: Vec<ListItem> = [
-            vec![head(l.t("Global", "Global"))],
-            vec![row("u / i / m", l.t("subtema da TUI / idioma / claro-escuro", "TUI subtheme / language / light-dark")),
-                 row("q", l.t("sair", "quit")),
-                 row("K / Esc", l.t("abrir ou fechar esta janela", "open or close this window"))],
-            vec![head(l.t("Principal", "Main"))],
-            vec![row("←→", l.t("perfil anterior/próximo", "previous/next profile")),
-                 row("espaço", l.t("ligar/desligar perfil (ou opção nas abas 6/7)", "profile on/off (or option in tabs 6/7)")),
-                 row("1-5 / 6 / 7", l.t("camada 1-5 / aba Rolagem / aba Opções", "layer 1-5 / Scrolling / Options tab")),
-                 row("↑↓", l.t("botão (camada) ou campo (abas 6/7)", "button (layer) or field (tabs 6/7)")),
-                 row("c / v", l.t("tipo da ação / próximo parâmetro", "action type / next parameter")),
-                 row("Enter", l.t("editar texto / abrir o editor", "edit text / open the editor")),
-                 row("a / d / y", l.t("novo / excluir / copiar perfil", "new / delete / copy profile")),
-                 row("[ / ]", l.t("mover perfil na ordem", "move profile in order")),
-                 row("g", l.t("menu ⋮ (copiar, excluir, ordem, arquivo)", "⋮ menu (copy, delete, order, file)")),
-                 row("p / t / l", l.t("matcher: processo / título / classe", "matcher: process / title / class")),
-                 row("w / s", l.t("salvar / configurações", "save / settings"))],
-            vec![head(l.t("Configurações", "Settings"))],
-            vec![row("t / e / b", l.t("tema / seed / perfil pela janela", "theme / seed / profile by window")),
-                 row("s / Esc", l.t("voltar", "back"))],
-            vec![head(l.t("Editores", "Editors"))],
-            vec![row("Chord: c / v", l.t("tipo / parâmetro (Delete limpa a entrada)", "type / parameter (Delete clears the entry)")),
-                 row("Held: a / d", l.t("adicionar / remover passo", "add / remove step")),
-                 row("↑↓ / Enter / espaço", l.t("campo / texto ou alterna / alterna", "field / text or toggle / toggle")),
-                 row("Esc", l.t("voltar do editor", "leave the editor")),
-                 row("menus", l.t("↑↓ escolher, Enter executa, Esc fecha", "↑↓ choose, Enter runs, Esc closes"))],
-        ].into_iter().flatten().collect();
-        let w = 78.min(main.width.saturating_sub(2));
-        let h = (it.len() as u16 + 2).min(main.height);
+        let row = |key: &str, desc: &str| ListItem::new(Line::from(vec![Span::styled(format!("{key:<10}"), st.key), Span::styled(desc.to_string(), st.base)]));
+        let blank = || ListItem::new("");
+        // uma tecla por linha; linha em branco entre os grupos
+        let items: Vec<ListItem> = vec![
+            head(l.t("Global", "Global")),
+            row("u", l.t("subtema da TUI", "TUI subtheme")),
+            row("i", l.t("idioma", "language")),
+            row("m", l.t("claro/escuro", "light/dark")),
+            row("q", l.t("sair", "quit")),
+            row("K", l.t("abrir/fechar esta janela (Esc também)", "open/close this window (Esc too)")),
+            blank(),
+            head(l.t("Principal", "Main")),
+            row("←→", l.t("perfil anterior/próximo", "previous/next profile")),
+            row(sp, l.t("ligar/desligar perfil (ou opção nas abas 6/7)", "profile on/off (or option in tabs 6/7)")),
+            row("1-5", l.t("camada 1-5", "layer 1-5")),
+            row("6", l.t("aba Rolagem", "Scrolling tab")),
+            row("7", l.t("aba Opções", "Options tab")),
+            row("↑↓", l.t("botão (camada) ou campo (abas 6/7)", "button (layer) or field (tabs 6/7)")),
+            row("c", l.t("tipo da ação", "action type")),
+            row("v", l.t("próximo parâmetro", "next parameter")),
+            row("Enter", l.t("editar texto / abrir o editor", "edit text / open the editor")),
+            row("a", l.t("novo perfil", "new profile")),
+            row("d", l.t("excluir perfil", "delete profile")),
+            row("y", l.t("copiar perfil", "copy profile")),
+            row("[ / ]", l.t("mover perfil na ordem", "move profile in order")),
+            row("g", l.t("menu ⋮ (copiar, excluir, ordem, arquivo)", "⋮ menu (copy, delete, order, file)")),
+            row("p", l.t("matcher: processo (lista de apps)", "matcher: process (app list)")),
+            row("t", l.t("matcher: título da janela", "matcher: window title")),
+            row("l", l.t("matcher: classe da janela", "matcher: window class")),
+            row("w", l.t("salvar config.toml", "save config.toml")),
+            row("s", l.t("configurações", "settings")),
+            blank(),
+            head(l.t("Configurações", "Settings")),
+            row("t", l.t("tema", "theme")),
+            row("e", l.t("seed da cor", "color seed")),
+            row("b", l.t("perfil pela janela: foco/cursor", "profile by window: focus/cursor")),
+            row("s / Esc", l.t("voltar", "back")),
+            blank(),
+            head(l.t("Editores", "Editors")),
+            row("Chord: c", l.t("tipo da ação do chord", "chord action type")),
+            row("Chord: v", l.t("próximo parâmetro do chord", "chord next parameter")),
+            row("Delete", l.t("limpar entrada do chord", "clear chord entry")),
+            row("Held: a", l.t("adicionar passo", "add step")),
+            row("Held: d", l.t("remover passo", "remove step")),
+            row("↑↓", l.t("campo (editores e abas 6/7)", "field (editors and tabs 6/7)")),
+            row("Enter", l.t("texto / alternar", "text / toggle")),
+            row(sp, l.t("alternar valor", "toggle value")),
+            row("Esc", l.t("voltar do editor", "leave the editor")),
+            row(l.t("menus", "menus"), l.t("↑↓ escolher, Enter executa, Esc fecha", "↑↓ choose, Enter runs, Esc closes")),
+        ];
+        let w = 76.min(main.width.saturating_sub(2));
+        let h = (items.len() as u16 + 2).min(main.height);
+        let visible = (h as usize).saturating_sub(2);
+        let off = app.help_scroll.min(items.len().saturating_sub(visible));
         let area = Rect::new(main.x + (main.width - w) / 2, main.y + (main.height - h) / 2, w, h);
         f.render_widget(Clear, area);
-        f.render_widget(List::new(it).block(bordered(lbl(l.t("Atalhos", "Keybinds")))), area);
+        f.render_widget(List::new(items.into_iter().skip(off).take(visible)).block(bordered(lbl(l.t("Atalhos", "Keybinds")))), area);
     }
 }
 
@@ -832,12 +863,22 @@ mod tests {
         assert!(t.contains("c tipo  K atalhos"), "rodapé curto com a dica do K");
         assert!(!t.contains("g menu"), "resto das teclas mora na janelinha");
         a.key(KeyCode::Char('K'));
-        let t = text(&screen(&mut a, 120, 44));
-        assert!(t.contains("Atalhos") && t.contains("menu ⋮") && t.contains("salvar / configurações"), "janelinha aberta com as teclas:\n{t}");
+        let t = text(&screen(&mut a, 120, 60));
+        assert!(t.contains("Atalhos") && t.contains("menu ⋮") && t.contains("salvar config.toml"), "janelinha aberta com as teclas:\n{t}");
+        a.ui.lang = Lang::En;
+        let t = text(&screen(&mut a, 120, 60));
+        assert!(t.contains("Keybinds") && t.contains("Space") && !t.contains("espaço"), "espaço em inglês vira Space:\n{t}");
+        a.ui.lang = Lang::Pt; // o resto do teste usa os textos em português
         a.key(KeyCode::Esc);
         assert!(!text(&screen(&mut a, 120, 44)).contains("Atalhos"));
         a.key(KeyCode::Char('k'));
         assert!(text(&screen(&mut a, 120, 44)).contains("Atalhos")); // minúscula também abre
+        // terminal baixo: rola com ↑↓ até o fim
+        let t = text(&screen(&mut a, 120, 18));
+        assert!(!t.contains("Editores"), "base fora de vista em tela baixa:\n{t}");
+        for _ in 0..40 { a.key(KeyCode::Down); }
+        let t = text(&screen(&mut a, 120, 18));
+        assert!(t.contains("Editores"), "↑↓ rola até o fim:\n{t}");
         a.key(KeyCode::Char('k'));
         assert!(!text(&screen(&mut a, 120, 44)).contains("Atalhos"));
     }

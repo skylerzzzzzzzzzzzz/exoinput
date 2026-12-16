@@ -348,3 +348,6 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 
 - [x] TUI: **rodapé encurtado** — na tela principal a linha de dicas termina em `c tipo` (+ dica `K atalhos`); o resto das teclas foi pra uma **janelinha de atalhos** (`k`/`K`, em qualquer tela fora de campo de texto; fecha com `Esc`/`Enter`/`k`/`K`) com grupos Global / Principal / Configurações / Editores. Rodapés de Configurações, abas Rolagem/Opções e editor de Chord/Held também ficaram curtos. Teste `k_opens_keybinds_and_footer_stops_at_c`; TUI 15 testes; visto no Konsole da VM.
 - [~] Limites: a janelinha de atalhos não rola (em terminal com menos de ~27 linhas pode cortar); `k` dentro de um campo de texto digita "k" em vez de abrir.
+
+- [x] Janelinha de atalhos (feedback do usuário): **uma keybind por linha**, linha em branco entre grupos, e a tecla de espaço traduzida (`Space` em EN — antes saía "espaço" fixo), mais rolagem `↑↓` para terminal baixo (clampada); teste cobre o `Space` em inglês e a rolagem; visto no Konsole em EN.
+- [~] Limite restante: a janelinha corta o excedente com rolagem (sem indicador de quanto falta); os rótulos de tecla como setas/Enter são iguais nos dois idiomas.

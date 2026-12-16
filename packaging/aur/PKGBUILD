@@ -15,7 +15,7 @@ optdepends=('kdotool: per-app profiles on KDE Wayland (AUR)'
             'gnome-shell: per-app profiles on GNOME Wayland need the exoinput-focus extension')
 install=exoinput.install
 source=("$pkgname-$pkgver.tar.gz::https://github.com/skylerzzzzzzzzzzzz/exoinput/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('8e4d5132e2f452efdbf70b78ef3f5edbdbab4ce8f0ce997e5906aa88be6ac936')
 
 build() {
   cd "$pkgname-$pkgver"

@@ -19,10 +19,10 @@
 - [x] Slow down cursor (pressionado / sticky) e Cycle speed
 - [x] Mídia, operações de janela, Run
 - [x] Config TOML + lógica de edição compartilhada (`core::edit`)
-- [ ] Sintaxe de macro do XMBC (`{CTRL}{APPS}`, `{DELAY}`)
-- [ ] "Disable in Next/Previous layer commands"
+- [x] Sintaxe de macro do XMBC (`{CTRL}A`, `{ALT}{F4}`, `{WAITMS100}`, `{HOLDMS:50}`, `{PRESS}`/`{RELEASE}`, `{LMB}`/`{MWUP}`...) — ver "Simulated-key syntax". Restam: posição do cursor, `{CB:}`, `{RUN:}`, `{KILL:}`, `{LAYER:}`, `{ACTIVATE}`, `{SC:n}`/`{VKC:n}`, `{SCROLLLOCKON/OFF}`
+- [x] "Disable in Next/Previous layer commands" (`LayerMeta.skip_cycle`; o motor pula a camada)
 - [ ] Opções do final da lista de ações do XMBC (lista cortada no print)
-- [ ] Velocidade do ponteiro / rolagem por perfil
+- [x] Velocidade do ponteiro / linhas de rolagem por perfil (`Opts` por perfil; ver "Telas do XMBC")
 
 ## Linux
 - [x] Captura evdev + saída uinput (X11 e Wayland)
@@ -38,14 +38,14 @@
 ## Arch Linux
 - [x] PKGBUILD + udev (`/dev/uinput`) + módulo + serviço systemd de usuário
 - [x] `makepkg` e instalação na VM Arch
-- [ ] Testar perfil por janela numa sessão gráfica Arch (sway/Hyprland/KDE)
+- [x] Perfil por janela na sessão gráfica Arch: KDE Wayland e Hyprland testados; sway não
 - [ ] Publicar no AUR
 
 ## TUI
 - [x] Editar perfis, camadas, matcher, ações e timing; salvar
 - [x] Seletor de apps em execução
 - [x] Tema Material 3 (aproximação HSL, não é o HCT completo) + tela de Configurações
-- [~] Visual real num terminal (só testes unitários)
+- [x] Visual real num terminal (Konsole na VM; testes em pyte)
 - [ ] Editar o sub-mapa do Chord e o dx/dy do Scroll (hoje só no TOML)
 - [ ] Renomear perfil existente
 
@@ -76,24 +76,29 @@ Ações (a lista inteira tem 135 itens; Windows-only como Charms Bar, Cortana, F
 - [ ] Atalhos de sistema que têm equivalente no Linux: copiar/colar/cortar/desfazer/refazer, Next/Previous Window, Alt-Tab, Show Desktop, Snap Window (4 lados), Maximize/Minimize/Restore/Close, Virtual Desktop (novo/fechar/esq/dir), Print Screen, Lock Workstation, Screensaver, Monitor power saving, Brilho +/-, Abrir navegador/e-mail/arquivos, Search Selected Text, Web Search Selected Text, Open Emoji Keyboard
 
 Simulated Keys:
-- [ ] Bloquear ou passar o botão original; randomizar o delay do repeat em 10%; delay do repeat configurável (0 = taxa do sistema); "só enviar se o processo do perfil está ativo"
-- [ ] Tags: `{WAIT}`, `{HOLD}`, `{LMB}/{RMB}/{MMB}` (D/U), `{MWUP}/{MWDN}`, `{TILTL}/{TILTR}`, posição do cursor (`{MXSET}`, `{MXADD}`, `{PXSET}`...), `{CB:texto}` (colar), `{RUN:}`, `{KILL:}`, `{LAYER:}`, `{ACTIVATE}`, mídia, `{SC:n}`/`{VKC:n}`
+- [x] Bloquear ou passar o botão original (caixa por mapeamento + switch geral; ver "Block original mouse input")
+- [ ] Randomizar o delay do repeat em 10%; delay do repeat configurável; "só enviar se o processo do perfil está ativo"
+- [x] Tags de teclado/mouse: `{WAIT}`, `{WAITMS}`, `{HOLDMS}`, `{PRESS}`/`{RELEASE}`, `{LMB}/{RMB}/{MMB}`, `{MWUP}/{MWDN}`, `{TILTL}/{TILTR}`, F1-F24, mídia
+- [ ] Tags que faltam: posição do cursor (`{MXSET}`, `{MXADD}`, `{PXSET}`...), `{CB:texto}`, `{RUN:}`, `{KILL:}`, `{LAYER:}`, `{ACTIVATE}`, `{SC:n}`/`{VKC:n}`
 
 Perfis:
 - [ ] Vários processos num perfil (`a||b`), regex em título/classe, "só se não tiver janela pai"
-- [ ] Região da janela (quadrantes ou retângulo) e troca de perfil ao mover o mouse (perfil pela janela sob o cursor, não pela em foco)
-- [ ] Ativar/desativar perfil (checkbox), copiar perfil, importar/exportar (`.xmbcs`)
+- [~] Perfil pela janela sob o cursor (`profile_by = "cursor"`): Hyprland testado; X11 escrito sem teste; KDE/GNOME/sway caem em foco
+- [ ] Região da janela (quadrantes ou retângulo); troca de perfil ao mover o mouse
+- [x] Ativar/desativar perfil, copiar perfil; salvar/carregar perfil em arquivo (TOML) pelo menu ⋮
+- [ ] Importar/exportar `.xmbcs` do XMBC
 - [~] Opções por perfil: feitas as que um daemon evdev consegue (ver "Telas do XMBC" no fim); faltam as de janela/cursor (rolar por página, rolagem da janela sob o cursor, método de rolagem avançado, ativar janela ao passar o mouse, prender o cursor, travar eixos, trocar cursor com o perfil ativo, aprimorar precisão do ponteiro, não trocar de perfil ao mover)
 
 Globais:
 - [ ] Hotkeys globais (camadas, ligar/desligar) e teclas modificadoras (ativam camada enquanto seguradas, travam eixo)
 - [x] Scroll Lock: ver "Scroll Lock" no fim
-- [ ] Trocar botões 4 e 5; ignorar eventos de toque; debounce de cliques; reset de sticky ao apertar outro botão/tecla/trocar de camada
+- [x] Ignorar eventos de toque (touchscreen/pen; ver "Nothing works")
+- [ ] Trocar botões 4 e 5; debounce de cliques; reset de sticky ao apertar outro botão/tecla/trocar de camada
 - [ ] Delay entre teclas simuladas; lembrar a camada atual; notificações; ícone na bandeja por camada; log e debug
 - [ ] Velocidade do cursor: 4 velocidades ciclicas, aceleração (enhance pointer precision), overlay do número da camada
 - [ ] Idiomas (pacotes `.xmbclp`)
-- [ ] GUI: destacar o botão que está sendo pressionado (o XMBC pinta a linha de laranja; ajuda a descobrir qual é o X1/X2 do mouse)
-- [ ] GUI: perfil novo a partir da lista de apps abertos (já existe o seletor) e "No Change" para desfazer um mapeamento
+- [x] GUI: o botão pressionado acende ao vivo (visto na VM: linha do X2 acesa segurando; mesma coisa na TUI)
+- [x] GUI: perfil novo a partir da lista de apps abertos e "No Change" (ação "No Change" no dropdown de ações)
 
 ## Armadilhas que o changelog do XMBC mostra (viram testes nossos; nada copiado)
 - [x] **Hotplug / suspender e voltar:** o daemon reenumera os mouses a cada 2 s e recaptura. Antes capturava só ao iniciar. `e2e_hotplug.py`: binário antigo falha 2/2, novo passa 2/2 (mouse virtual que aparece depois e que some e volta). Não testado com suspend real nem com mouse USB físico.
@@ -103,7 +108,7 @@ Globais:
 - [x] Button Held: cancelar se mover o mouse (#734)
 - [x] "Mover" medido: deslocamento desde o aperto > N px em qualquer eixo (não soma, não é caminho); `move_px` no Chord e `abort_px` no Held (padrão 5). `e2e_chord.py` 11/11
 - [ ] Atrasos acumulados em sequências com espera (#809)
-- [ ] Salvar a config quando a pasta foi apagada (#808): criar o diretório; importar TOML inválido sem travar (#712)
+- [x] Salvar a config quando a pasta foi apagada (#808): GUI e TUI criam o diretório; TOML inválido não derruba o daemon (e2e_reload)
 - [ ] Atalhos de mídia/volume com repetição e passos configuráveis (#754)
 
 ## Fora de escopo
@@ -132,7 +137,7 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 - [~] Fonte da GUI: fonte do sistema pelo `fc-match` (+ tamanho no `theme.toml`); não comparei visualmente com a fonte antiga
 - [x] Transparência na TUI (depende do terminal; vista com `background_opacity`); [~] na GUI (`opacity` + janela transparente; não vi)
 - [ ] **Blur**: só documentado em `docs/look.md`. O eframe não expõe o blur; depende de regra do compositor, que não testei
-- [ ] Importar/exportar perfil individual pela sidebar (precisa de diálogo de arquivo)
+- [~] Salvar/carregar perfil individual pela sidebar (⋮): salvar visto escrevendo o arquivo; carregar só teste de unidade
 
 ## Material 3 de verdade + temas GTK/Qt (pedido do usuário)
 - [x] Temas **GTK** e **Qt/KDE** (`core/src/system.rs`, 7 testes + 1 de ponta a ponta): cores, claro/escuro e fonte do sistema; relê a cada 3 s; `theme.toml` ainda sobrescreve. Visto na VM: Qt lendo o `kdeglobals` real (Breeze claro) e GTK com `prefer-dark` + accent roxo do `gsettings`
@@ -175,7 +180,7 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 - [x] Daemon runs as a **systemd user service** (`/usr/local/bin/xmbc`), the GUI autostarts, theme is Qt/KDE (follows Breeze). Release build of daemon, GUI and TUI in `/usr/local/bin`
 - [x] **Per-window profile on real KDE Wayland**: with the GUI focused, the live socket reported the profile whose matcher is `class = "xmbc"` (kdotool). Config restored after the check
 - [~] Window under the cursor (`profile_by = "cursor"`) on KDE: not tested. Simulated keys reaching a KDE app: not tested
-- [ ] **Not measured yet on the real XMBC**: profile inheritance of Options, "invert" on a mapped wheel, speed curve. The Windows XMBC is running on the user's PC (started 19:10, config differs from my backup), so I did not touch it. Needs it closed first
+- [x] Medido no XMBC real (curva de velocidade, Invert na roda mapeada, maiúscula, herança das opções): ver "Measured on the real XMBC". Faltam Left→C e `blockmouseactive`
 
 ## Apply (user: "the apply button is missing")
 - [x] **Daemon reloads `config.toml` by itself** when the file changes (checked every 150 ms), keeps the old config if the new one does not parse, keeps pressed-button state, and tells the UIs over the live socket (`R ok` / `R err`, no detail: a parse error can quote a macro's text, which stays in the log). Before this, saving in the GUI did nothing until the daemon was restarted
@@ -253,7 +258,7 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 - [x] The two Roboto files were also corrupt for a strict parser (`post` table garbage). They happened to render, but replaced with Roboto v3.016 `web/static` (valid). `NOTICE.md` updated (was v3.011)
 - [x] New test `embedded_fonts_are_not_corrupted`: verifies every sfnt table checksum of the 3 embedded fonts. Checked it fails on the old icon font (CFF and GSUB) and passes on the new one. A broken font used to pass every test
 - [x] **TUI subtheme switch**: GUI Settings has a real switch (M3 switch in M3 themes, a rounded track + sliding knob in the others, not a checkbox), with the state spelled out ("on (uses the theme colors)"), placed right after Appearance so it shows without scrolling. "Block original mouse input" uses the same switch. TUI Settings screen now shows `TUI subtheme [u] ◖━━●◗ ON` / `◖●━━◗ OFF` (the state was not shown at all before) and `u` works on any screen. Verified on the VM: GUI in M3 and KDE themes, TUI in a pty (on/off, persisted in ui.toml)
-- [~] The "Dark" option in Appearance is still a checkbox in the M3 theme (not a switch)
+- [x] The "Dark" option in Appearance is a switch in every theme (was a checkbox; 001); no Adwaita ele vale de verdade (claro/escuro do app)
 - [x] Scale went back to 0.75 once on the VM: almost certainly **my own test backup** (`/tmp/ui.toml.keep` was copied back over the real `ui.toml` during the icon work, and it held `scale = 0.75`), not the app writing it. Code check: the only writers are the Settings slider (min 0.75) / − / + / Reset and the top-bar language/dark switches; `ui.scale` is applied to the zoom on the next frame before anything is drawn, so a file saying 0.75 comes up at 75%. Not re-verified live: the VM was off when I tried (ssh refused)
 - [~] The Scroll Lock indicator was on during all screenshots because the real Scroll Lock LED was lit on the VM (the daemon log shows "Scroll Lock ligado" at a time I was not sending keys): working as designed
 
@@ -288,7 +293,8 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 - [x] Bold titles: `apply_font` registers a `bold` font family from `fc-match "<family>:bold"` (M3 keeps Roboto Medium) and Heading / card titles / profile names / "Profile Information" use it. `system_font` now drops named-instance indices (>= 0x10000) instead of feeding them to harfrust (Adwaita Sans is a variable font on Arch: `fc-match "Adwaita Sans:bold"` returns index 458752 and crashed the app before).
 - [x] VM setup to get real bold: generated a static `wght=700` instance `~/.local/share/fonts/AdwaitaSans-Bold.ttf` from `/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf` with fontTools (`varLib.instancer --update-name-table`; installed `python-fonttools` via pacman) — without it the bold family falls back to the regular face (no crash). Other distros that ship a static Bold work out of the box.
 - [x] Seen on the VM (GTK/Adwaita, light, 1.0): bold titles, grey pill tabs/sidebar selection, #ececec sidebar, blue Apply, blue switch with white knob, white cards with light borders. Tests: core 76, GUI 11, linux 2, TUI 10.
-- [ ] Not done: Adwaita headerbar title/back-button arrangement (layout kept), dropdowns as borderless grey pills, Darkly/Qt look (user will test).
+- [x] Dropdowns/combos as borderless grey pills in every theme (see next section)
+- [ ] Not done: Adwaita headerbar title/back-button arrangement (layout kept), Darkly/Qt look (user will test).
 
 ## Adwaita from the real libadwaita 1.10 CSS (gresource) + borderless combos
 - [x] Real toolkit tokens: installed `libadwaita` + `glib2-devel` (`gresource`) on the VM and extracted `/org/gnome/Adwaita/styles/gtk.css` from `/usr/lib/libadwaita-1.so.0`. Used: light window #fafafb, fg RGB(0 0 6/80%), headerbar #ffffff, sidebar #ebebed, card/view #ffffff, accent #3584e4, borders 15%; dark window #222226, headerbar/sidebar #2e2e32, card #343437, view #1d1d20; button radius 9 and bold label, entry radius 9 with currentColor 10% fill, card radius 12 (almost no border), popover/window radius 15, sidebar selected row currentColor 10%, checked button currentColor 30%, switch 46x26 with a 20 px slider.
@@ -297,3 +303,10 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 - [x] **Combos have no border in every theme** (the "No Change" buttons): `bare_combo` helper zeroes the combo button stroke so they read as filled pills like the chips (user: the border broke consistency). Applied to the mapping table, params pickers and Options > swap.
 - [x] Tests: core 76, GUI 11, linux 2, TUI 10.
 - [ ] Not done: headerbar title/back arrangement, GTK view-switcher style tabs, Darkly/Qt look (user tests).
+
+## Fecha-pacote (roadmap 1)
+- [x] PROGRESS limpo: itens antigos que já estavam feitos trocados para `[x]` e separados em "feito + restante" (macros/tags, opções por perfil, ativar/copiar/exportar perfil, toque ignorado, destaque ao vivo, "No Change", salvar sem a pasta, medições do XMBC, Dark como switch, combos sem borda). `[ ]` ficou só no que falta de verdade.
+- [x] **Troca para perfil com menos camadas**: `set_window` e carga de config (`set_config`) agora limitam `layer` ao número de camadas do perfil; a ação `Layer N` só vale se a camada existir no perfil. Antes, ficar na camada 3 e trocar para um perfil de 1–2 camadas deixava os botões sem mapeamento até um "Próxima camada".
+- [x] **Scroll Lock soltando Held/Chord**: `set_lock` reusava o soltar normal do botão, então um Held em espera disparava a ação "Normal" e um Chord bloqueado disparava um clique na hora que o Scroll Lock ligava. Agora `release_locked` solta só o que já estava na saída (tecla/botão presos) sem virar clique.
+- [x] TUI: salvar (`w`) cria a pasta da config se ela foi apagada (a GUI já fazia).
+- [x] Testes novos no core: `switching_to_a_profile_with_fewer_layers_clamps_the_layer`, `scroll_lock_releases_held_and_chord_without_firing_them`. core 78, GUI 11, linux 2, TUI 10.

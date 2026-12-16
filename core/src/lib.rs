@@ -281,7 +281,12 @@ impl Engine {
     pub fn new(cfg: Config) -> Self {
         Self { cfg, layer: 1, window: WindowInfo::default(), locked: false, latched: HashMap::new(), sticky: HashSet::new(), slow: None, cycle: 1.0, cycle_i: 0, chord: None, held: HashMap::new(), now: 0 }
     }
-    pub fn set_window(&mut self, w: WindowInfo) { self.window = w; }
+    pub fn set_window(&mut self, w: WindowInfo) {
+        let n = self.cfg.profile_for(&w).layers.len().clamp(1, 5) as u8;
+        self.window = w;
+        self.layer = self.layer.min(n); // perfil novo pode ter menos camadas que a camada atual (se não, os mapeamentos somem)
+    }
+    pub fn set_config(&mut self, cfg: Config) { self.cfg = cfg; let n = self.layer_count(); self.layer = self.layer.min(n); }
     /// Nome do perfil que vale agora (para a UI mostrar).
     pub fn profile_name(&self) -> &str { &self.cfg.profile_for(&self.window).name }
     /// O que o botão faria agora (com `Inherit` resolvido); só para exibir.
@@ -367,12 +372,31 @@ impl Engine {
         if self.cfg.scroll_lock == ScrollLock::Off { return vec![]; }
         let mut o = vec![];
         let held: Vec<Button> = self.latched.keys().copied().collect();
-        for b in held { o.extend(self.handle(b, false)); }
+        for b in held { o.extend(self.release_locked(b)); }
         let st: Vec<Button> = self.sticky.drain().collect();
         for b in st { let a = self.lookup(b); o.extend(self.release(&a, b)); } // sticky vazio => "acabou de desligar": solta a tecla/botão
         self.slow = Option::None;
         o.push(Out::RepeatStop);
         o
+    }
+
+    /// Solta o que estava preso ao ligar o Scroll Lock sem disparar o "soltar" do Held/Chord (senão viraria um clique normal).
+    fn release_locked(&mut self, b: Button) -> Vec<Out> {
+        if let Some(h) = self.held.remove(&b) {
+            self.latched.remove(&b);
+            return match h.running { Some(a) => self.stop(&a, b), None => vec![] };
+        }
+        if self.chord.as_ref().is_some_and(|c| c.b == b) {
+            let c = self.chord.take().unwrap();
+            self.latched.remove(&b);
+            let d = *c.cfg.default;
+            return match (c.fired, d == Action::None) {
+                (true, true) => vec![Out::Btn(c.b, false)],
+                (true, false) => self.release(&d, c.b),
+                _ => vec![],
+            };
+        }
+        match self.latched.remove(&b) { Some(a) => self.release(&a, b), None => vec![] }
     }
 
     fn lookup(&self, b: Button) -> Action {
@@ -459,7 +483,7 @@ impl Engine {
                 if !v.is_empty() { self.cycle_i = (self.cycle_i + 1) % v.len(); self.cycle = v[self.cycle_i]; }
                 vec![]
             }
-            Layer(n) => { if (1..=5).contains(n) { self.layer = *n; } vec![] }
+            Layer(n) => { if (1..=self.layer_count()).contains(n) { self.layer = *n; } vec![] }
             NextLayer => { self.layer = self.step_layer(true); vec![] }
             PrevLayer => { self.layer = self.step_layer(false); vec![] }
             Keys { keys, timing, block } => {
@@ -941,6 +965,34 @@ Middle = "PrevLayer"
         let o = e.set_lock(true);
         assert!(o.contains(&Out::KeyUp("a".into())), "{o:?}");                                // tecla não fica presa
         assert_eq!(e.speed(), 1.0);
+    }
+
+    #[test]
+    fn switching_to_a_profile_with_fewer_layers_clamps_the_layer() {
+        let mut c = Config::default();
+        c.default.layers = vec![HashMap::from([(X1, Action::NextLayer)]), HashMap::from([(X2, Action::Click(Button::Right))])];
+        let mut prof = Profile::default();
+        prof.name = "F".into(); prof.matcher.process = Some("firefox".into());
+        prof.layers = vec![HashMap::from([(X1, Action::Click(Button::Middle))])];
+        c.profiles = vec![prof];
+        let mut e = Engine::new(c);
+        press_release(&mut e, X1); assert_eq!(e.layer, 2);
+        e.set_window(w("firefox"));
+        assert_eq!(e.layer, 1);                                                       // perfil novo tem 1 camada só
+        assert_eq!(e.handle(X1, true), vec![Out::Btn(Button::Middle, true)]);
+        e.handle(X1, false);
+        e.cfg.default.layers.truncate(1); e.layer = 2; e.set_window(w("elsewhere"));
+        assert_eq!(e.layer, 1);
+    }
+
+    #[test]
+    fn scroll_lock_releases_held_and_chord_without_firing_them() {
+        let mut e = Engine::new(Config::from_toml("[default]\nname = \"D\"\n[[default.layers]]\nLeft = { Held = { normal = { Click = \"Right\" }, steps = [{ ms = 400, action = { Keys = { keys = \"x\" } } }] } }\nX1 = { Chord = { block = true, map = { X2 = \"Disabled\" }, default = { Click = \"Middle\" } } }\n").unwrap());
+        assert_eq!(e.handle(Button::Left, true), vec![]);                             // held esperando o tempo
+        assert_eq!(e.handle(Button::X1, true), vec![]);                               // chord aberto e bloqueado
+        let o: Vec<Out> = e.set_lock(true).into_iter().filter(|x| *x != Out::RepeatStop).collect();
+        assert!(o.is_empty(), "nao pode virar clique: {o:?}");
+        assert!(e.held.is_empty() && e.chord.is_none() && e.latched.is_empty());
     }
 
     #[test]

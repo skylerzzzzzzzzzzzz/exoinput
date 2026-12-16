@@ -141,7 +141,7 @@ impl App {
             KeyCode::Char('w') => {
                 // erros de escrita viram mensagem; nunca derrubam a TUI com edições não salvas
                 // gravação atômica (temporário + rename): o daemon recarrega ao ver o arquivo mudar e não pode pegar um pela metade
-                let r = toml::to_string_pretty(&self.cfg).map_err(|e| e.to_string()).and_then(|t| { let tmp = format!("{}.tmp", self.path); std::fs::write(&tmp, t).and_then(|_| std::fs::rename(&tmp, &self.path)).map_err(|e| e.to_string()) });
+                let r = toml::to_string_pretty(&self.cfg).map_err(|e| e.to_string()).and_then(|t| { let tmp = format!("{}.tmp", self.path); if let Some(d) = std::path::Path::new(&self.path).parent() { let _ = std::fs::create_dir_all(d); } std::fs::write(&tmp, t).and_then(|_| std::fs::rename(&tmp, &self.path)).map_err(|e| e.to_string()) });
                 let l = self.ui.lang;
                 self.say(r.map(|_| l.t("salvo", "saved")));
             }

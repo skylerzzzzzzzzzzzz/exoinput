@@ -1037,6 +1037,11 @@ Middle = "PrevLayer"
         assert_eq!(e.handle(X1, true), vec![Out::RepeatStop, Out::RepeatStart("a".into())]); // X1 de novo para o "b" e começa o "a"
         assert_eq!(e.handle(X2, false), vec![]);                                         // soltar o X2 (antigo dono) não para o "a"
         assert_eq!(e.handle(X1, false), vec![Out::RepeatStop]);
+        // X2 também cancela o repeat do X1 (e soltar o X1 não para o novo)
+        assert_eq!(e.handle(X1, true), vec![Out::RepeatStart("a".into())]);
+        assert_eq!(e.handle(X2, true), vec![Out::RepeatStop, Out::RepeatStart("b".into())]);
+        assert_eq!(e.handle(X1, false), vec![]);
+        assert_eq!(e.handle(X2, false), vec![Out::RepeatStop]);
         // Scroll repeat também para com outro botão, e soltar o antigo não para o novo
         let mut e = eng("[default]\nname = \"D\"\n[[default.layers]]\nX2 = { Scroll = { dx = 0, dy = 1 } }\nLeft = { Click = \"Middle\" }\n");
         assert_eq!(e.handle(X2, true), vec![Out::Scroll(0, 1), Out::ScrollRepeat(0, 1)]);
@@ -1075,7 +1080,11 @@ Middle = "PrevLayer"
         e.tick(2100); assert!(e.handle(X2, true).contains(&Out::Scroll(0, 1))); e.handle(X2, false);
         e.tick(2200); assert!(e.handle(X2, true).contains(&Out::Scroll(0, 1))); e.handle(X2, false); // > 80 ms: aceito (X1/X2 são botões físicos)
         // outro botão físico é independente
-        e.tick(2210); assert_eq!(e.handle(X1, true), vec![Out::Tap("c".into())]);
+        e.tick(2210); assert_eq!(e.handle(X1, true), vec![Out::Tap("c".into())]); assert_eq!(e.handle(X1, false), vec![]);
+        // X1 e X2 também são debounced (aceitos: X2 em 2200, X1 em 2210)
+        e.tick(2215); assert_eq!(e.handle(X2, true), vec![]); assert_eq!(e.handle(X2, false), vec![]);
+        e.tick(2220); assert_eq!(e.handle(X1, true), vec![]); assert_eq!(e.handle(X1, false), vec![]);
+        e.tick(2300); assert_eq!(e.handle(X1, true), vec![Out::Tap("c".into())]);
     }
 
     #[test]

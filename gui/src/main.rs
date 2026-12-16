@@ -228,7 +228,7 @@ fn pick<T: PartialEq + Copy + Debug>(ui: &mut egui::Ui, id: impl std::hash::Hash
 fn params(ui: &mut egui::Ui, id: usize, mut a: Action, l: Lang) -> Action {
     use Action::*;
     match &mut a {
-        Keys { keys, timing, block } => {
+        Keys { keys, timing, .. } => {
             // formato do XMBC ({CTRL}A, {ALT}{F4}, {HOLDMS:50}r) ou ctrl+c; o que não for entendido fica vermelho (o daemon também o registra no log)
             let bad = keyseq::parse(keys).unknown;
             let mut te = egui::TextEdit::singleline(keys).hint_text("{CTRL}A   ctrl+c").desired_width(170.0);
@@ -236,7 +236,7 @@ fn params(ui: &mut egui::Ui, id: usize, mut a: Action, l: Lang) -> Action {
             let r = ui.add(te);
             if !bad.is_empty() { r.on_hover_text(format!("{}: {}", l.t("não entendi", "not understood"), bad.join("  "))); }
             pick(ui, (id, "t"), timing, &TIMINGS);
-            ui.checkbox(block, l.t("Bloquear o botão original", "Block original mouse input")).on_hover_text(l.t("Desmarcado: o botão do mouse passa junto com as teclas (Left -> C dispara Left e C)", "Unticked: the mouse button goes through along with the keys (Left -> C fires Left and C)"));
+            // "Block original mouse input" agora só existe como switch geral em Configurações (o campo `block` do TOML continua valendo)
         }
         Click(b) | DoubleClick(b) | DoubleClickDrag(b) | StickyHold(b) => pick(ui, (id, "b"), b, &BTNS),
         Scroll { dx, dy } => { ui.label("dx"); ui.add(egui::DragValue::new(dx)); ui.label("dy"); ui.add(egui::DragValue::new(dy)); }

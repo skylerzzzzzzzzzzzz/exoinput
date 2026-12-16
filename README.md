@@ -42,6 +42,7 @@ cargo build --release -p xmbc-linux -p xmbc-gui -p xmbc-tui
 - **Per-window profile**: X11 (`xdotool`), sway, Hyprland, KDE Wayland (`kdotool`) and GNOME Wayland (extension in `gnome-extension/`).
 - `profile_by = "cursor"` (top of the TOML) picks the profile from the window under the cursor, like XMBC on Windows. The default is `"focus"`. Cursor mode: Hyprland (tested) and X11 (untested); elsewhere it falls back to the focused window.
 - As a systemd user service the daemon must inherit the session environment: `HYPRLAND_INSTANCE_SIGNATURE` (Hyprland), `KDE_SESSION_VERSION=6` (kdotool), `WAYLAND_DISPLAY`. If one is missing, per-window profiles fall back to Default. Import them with `systemctl --user import-environment` (or `dbus-update-activation-environment --systemd`) at session start.
+- **Scroll Lock** pauses XMBC (like the real one). `scroll_lock = "all"` (default) passes everything through, `"disabled"` only re-enables buttons mapped to *Disabled*, `"off"` ignores the key. The GUI and TUI show when it is on. The daemon watches keyboards read-only for this one key (it reads no other key).
 - Absolute pointers (tablets, touch screens) are ignored by the daemon; only relative mice are remapped.
 
 ## Status

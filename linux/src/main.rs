@@ -1,7 +1,7 @@
 //! Daemon: captura mouses via evdev (EVIOCGRAB), reemite via uinput. Funciona em X11 e Wayland.
 mod hub;
 mod watcher;
-use evdev::{uinput::VirtualDevice, AbsoluteAxisCode, AttributeSet, Device, EventType, InputEvent, KeyCode, RelativeAxisCode};
+use evdev::{uinput::VirtualDevice, AbsoluteAxisCode, AttributeSet, Device, EventType, InputEvent, KeyCode, LedCode, RelativeAxisCode};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -154,6 +154,29 @@ fn mirror_tablet(d: &Device) -> std::io::Result<VirtualDevice> {
     b.build()
 }
 
+/// Liga/desliga o Scroll Lock no motor, solta o que ficou preso e avisa as telas.
+fn set_lock(sh: &Arc<Shared>, on: bool) {
+    let outs = sh.eng.lock().unwrap().set_lock(on);
+    if !outs.is_empty() { let ev = to_events(sh, outs, None); if !ev.is_empty() { let _ = sh.out.lock().unwrap().emit(&ev); } }
+    sh.hub.set_lock(on);
+    eprintln!("Scroll Lock {}", if on { "ligado" } else { "desligado" });
+}
+
+/// Só observa um teclado (não captura): o único código que lê é o do Scroll Lock. `read_led`: no 1º teclado, parte do LED se já estiver aceso.
+/// shortcut: conta as pressões em vez de ler o LED a cada vez; se outro programa mudar o LED (ex.: `{SCROLLLOCKON}`), o estado aqui desencontra até a próxima pressão.
+fn watch_scroll_lock(mut dev: Device, sh: Arc<Shared>, read_led: bool) {
+    if read_led && dev.get_led_state().is_ok_and(|l| l.contains(LedCode::LED_SCROLLL)) { set_lock(&sh, true); }
+    loop {
+        let evs: Vec<InputEvent> = match dev.fetch_events() { Ok(e) => e.collect(), Err(_) => return };
+        for ev in evs {
+            if ev.event_type() == EventType::KEY && ev.code() == KeyCode::KEY_SCROLLLOCK.0 && ev.value() == 1 {
+                let on = !sh.eng.lock().unwrap().locked;
+                set_lock(&sh, on);
+            }
+        }
+    }
+}
+
 fn handle_device(mut dev: Device, sh: Arc<Shared>) {
     // cria a cópia antes de capturar: se falhar, o tablet continua livre para o sistema
     let mut tab = if absolute_pointer(&dev) { match mirror_tablet(&dev) { Ok(t) => Some(t), Err(e) => { eprintln!("tablet virtual falhou ({e}); {:?} fica livre", dev.name()); return; } } } else { None };
@@ -170,11 +193,13 @@ fn handle_device(mut dev: Device, sh: Arc<Shared>) {
             let (t, c, v) = (ev.event_type(), ev.code(), ev.value());
             if t == EventType::SYNCHRONIZATION { continue; }
             if t == EventType::ABSOLUTE { abs.push(ev); continue; } // posição do tablet: passa direto para a cópia
+            let byp = sh.eng.lock().unwrap().bypass(); // Scroll Lock ligado (modo padrão): o XMBC não mexe em nada
             let (c, ev) = if t == EventType::KEY && (c == KeyCode::BTN_LEFT.0 || c == KeyCode::BTN_RIGHT.0) {
                 let i = (c == KeyCode::BTN_RIGHT.0) as usize;
-                if v == 1 { sw[i] = sh.eng.lock().unwrap().profile().opts.swap_buttons; }
+                if v == 1 { sw[i] = !byp && sh.eng.lock().unwrap().profile().opts.swap_buttons; }
                 if sw[i] { let n = if i == 0 { KeyCode::BTN_RIGHT.0 } else { KeyCode::BTN_LEFT.0 }; (n, InputEvent::new(t.0, n, v)) } else { (c, ev) }
             } else { (c, ev) };
+            if byp { o.push(ev); continue; } // (um botão trocado antes do Scroll Lock ainda solta o certo: `ev` já vem trocado)
             if t == EventType::KEY && v != 2 {
                 if let Some(b) = from_code(KeyCode(c)) {
                     let outs = { let mut e = sh.eng.lock().unwrap(); let mut o = e.tick(now_ms()); announce(&sh, &e, b, v == 1); o.extend(e.handle(b, v == 1)); o }; // tick antes: o Held mede o tempo exato
@@ -279,8 +304,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Hotplug: reenumera a cada 2s. shortcut: polling em vez de monitor udev (sem dependência extra); trocar se o custo importar.
     let live: Arc<Mutex<HashSet<PathBuf>>> = Default::default();
+    let kbds: Arc<Mutex<HashSet<PathBuf>>> = Default::default();
+    let first_kbd = AtomicBool::new(true);
     loop {
         for (p, d) in evdev::enumerate() {
+            // teclado com Scroll Lock (nunca um dispositivo nosso): só observado
+            if d.supported_keys().is_some_and(|k| k.contains(KeyCode::KEY_SCROLLLOCK)) && !d.name().is_some_and(|n| n.contains("xmbc")) && !wanted(&d) && kbds.lock().unwrap().insert(p.clone()) {
+                let (s, l, read) = (sh.clone(), kbds.clone(), first_kbd.swap(false, Ordering::Relaxed));
+                thread::spawn(move || { watch_scroll_lock(d, s, read); l.lock().unwrap().remove(&p); });
+                continue;
+            }
             if !wanted(&d) || d.name().is_some_and(|n| n.contains("xmbc")) { continue; }
             if !live.lock().unwrap().insert(p.clone()) { continue; }
             eprintln!("capturando {} ({:?})", d.name().unwrap_or("?"), p);

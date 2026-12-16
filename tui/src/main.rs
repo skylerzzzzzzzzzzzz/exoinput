@@ -30,12 +30,14 @@ pub struct App {
     live: Client,
     pulses: Pulses,
     live_profile: String,
+    /// Scroll Lock ligado no daemon
+    lock_on: bool,
 }
 
 impl App {
     fn new(cfg: Config, path: String) -> Self {
         Self { cfg, ui: UiConfig::load(), ap: Appearance::new(), settings: false, err: false, sel: 0, layer: 0, btn: 0, edit: Option::None, picker: Option::None,
-            msg: String::new(), path, live: Client::start(|| {}), pulses: Pulses::default(), live_profile: String::new() }
+            msg: String::new(), path, live: Client::start(|| {}), pulses: Pulses::default(), live_profile: String::new(), lock_on: false }
     }
     fn prof(&mut self) -> &mut Profile { edit::profile_mut(&mut self.cfg, self.sel) }
     fn action(&mut self) -> Action { edit::get_mapping(&mut self.cfg, self.sel, self.layer, BTNS[self.btn]) }
@@ -53,7 +55,7 @@ impl App {
     fn save_ui(&mut self) { if let Err(e) = self.ui.save() { self.say(Err(format!("ui.toml: {e}"))); } }
     /// Traz os eventos do daemon e as mudanças do theme.toml; true = a tela precisa de novo desenho com pressa (brilho em andamento).
     fn tick(&mut self) -> bool {
-        for e in self.live.poll() { match e { Live::Profile(n) => self.live_profile = n, e => self.pulses.apply(&e) } }
+        for e in self.live.poll() { match e { Live::Profile(n) => self.live_profile = n, Live::Lock(on) => self.lock_on = on, e => self.pulses.apply(&e) } }
         self.ap.update(&self.ui);
         self.pulses.active(Instant::now())
     }
@@ -165,8 +167,11 @@ fn draw(f: &mut Frame, app: &mut App) {
             "←→ profile  space on/off  1-5 layer  ↑↓ button  c type  v param  Enter text  a/d/y profile  [ ] order  p/t/l matcher  w save  s settings  m light/dark  i language  q quit"), app.msg),
     };
     let hs = if app.err { st.error } else { st.base };
-    let live = if up { l.t("● ao vivo", "● live") } else { l.t("○ daemon desligado", "○ daemon off") };
-    f.render_widget(Paragraph::new(help).style(hs).wrap(Wrap { trim: true }).block(bordered(live.into())), foot);
+    let mut live = (if up { l.t("● ao vivo", "● live") } else { l.t("○ daemon desligado", "○ daemon off") }).to_string();
+    if app.lock_on && app.cfg.scroll_lock != ScrollLock::Off {
+        live += if app.cfg.scroll_lock == ScrollLock::All { l.t(" · SCROLL LOCK: XMBC pausado", " · SCROLL LOCK: XMBC paused") } else { l.t(" · SCROLL LOCK: desativados voltam", " · SCROLL LOCK: disabled buttons back") };
+    }
+    f.render_widget(Paragraph::new(help).style(hs).wrap(Wrap { trim: true }).block(bordered(live)), foot);
     if app.settings {
         let u = &app.ui;
         let mut txt = format!("{}: {:?}\n{}: {}\nseed: {}\n{}: {}\n{}", l.t("tema", "theme"), u.theme, l.t("escuro", "dark"), app.ap.dark, u.seed,

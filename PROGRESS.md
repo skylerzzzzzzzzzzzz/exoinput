@@ -85,7 +85,7 @@ Perfis:
 
 Globais:
 - [ ] Hotkeys globais (camadas, ligar/desligar) e teclas modificadoras (ativam camada enquanto seguradas, travam eixo)
-- [ ] Scroll Lock: desligar tudo ou só os "disabled"
+- [x] Scroll Lock: ver "Scroll Lock" no fim
 - [ ] Trocar botões 4 e 5; ignorar eventos de toque; debounce de cliques; reset de sticky ao apertar outro botão/tecla/trocar de camada
 - [ ] Delay entre teclas simuladas; lembrar a camada atual; notificações; ícone na bandeja por camada; log e debug
 - [ ] Velocidade do cursor: 4 velocidades ciclicas, aceleração (enhance pointer precision), overlay do número da camada
@@ -209,3 +209,13 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 - Mouse speed: XMBC uses Windows' pointer-speed curve (1-20, not linear); our `mouse_speed` is linear and probably wrong. Needs a measurement
 - Profile matching: several processes with `a||b`, regex, window regions, "no parent class", window/parent/ancestor match methods
 - Global hotkeys, modifier keys, axis lock/invert, cursor-speed presets, per-profile cursor, per-layer tray icon, button-bounce filter
+
+## Scroll Lock disables XMBC (user request; same two options as XMBC's Global settings)
+- [x] `scroll_lock = "all" | "disabled" | "off"` in `config.toml` (default `all`, like XMBC's "Bypass ALL actions when SCROLL LOCK is ON"). `all`: the daemon passes everything through untouched (buttons, wheel, movement, swapped buttons, speed). `disabled`: only buttons mapped to *Disabled* start working again, everything else stays mapped. `off`: the key does nothing. Both XMBC texts are from its user guide; behaviour is **not measured** on the real XMBC (its copy is still open)
+- [x] Pressing Scroll Lock **releases everything held** (a button, a During key, sticky hold, repeat, slow, chord/held state). XMBC's change log has a bug fix for this exact case (#517: lock-axis left on when disabled by Scroll Lock). Core tests + `e2e_scrolllock.py` 16/16 x2 (all three modes, During key released, new client gets `S 1`)
+- [x] The daemon **starts in the keyboard's current state**: it reads the Scroll Lock LED of the first keyboard it sees. Found the hard way: **both keyboards of the KDE test VM had the LED on**, so the daemon came up paused. That may be part of earlier "nothing works" reports; the GUI/TUI now say so
+- [x] GUI top bar shows "Scroll Lock: XMBC paused" (red) while active; Settings has a Scroll Lock card with the 3 modes (applies on Apply). TUI footer shows "SCROLL LOCK: XMBC pausado". Seen on the KDE VM through a virtual keyboard
+- [!] **Trust change**: the daemon now opens keyboards (read-only, not grabbed) to see the Scroll Lock key. It reads no other key and sends none to the UIs (the live socket only carries `S 1`/`S 0`), but it is a new thing the daemon can see. Needs `input` group access, which it already needed for mice
+- [~] Limit (marked `shortcut` in code): the state is a count of presses plus the LED at start. If something else flips the LED (another program, `{SCROLLLOCKON}`), the daemon is out of step until the next press. Hot-plugged keyboards do not re-read the LED
+- [~] After Scroll Lock turns on, releasing a button that was pressed *before* it sends a lone release to the system (harmless to apps I know, not tested widely)
+- [ ] `{SCROLLLOCKON}` / `{SCROLLLOCKOFF}` simulated-key tags (XMBC has them) not implemented

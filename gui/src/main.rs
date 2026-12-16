@@ -197,6 +197,8 @@ struct App {
     font_key: Option<(String, u32, bool)>,
     seed_buf: String,
     settings: bool,
+    /// Scroll Lock ligado no daemon
+    lock_on: bool,
     /// "Aplicar" clicado e ainda sem resposta do daemon
     applying: Option<Instant>,
     /// valor do slider de escala (só vira `ui.scale` ao soltar) e o zoom já aplicado ao egui
@@ -224,7 +226,7 @@ impl App {
         loop { let k = edit::next_kind(kinds.last().unwrap()); if k == Action::None { break; } kinds.push(k); }
         ctx.options_mut(|o| o.zoom_with_keyboard = false); // o zoom é o da tela de configurações, que persiste
         let wake = ctx.clone();
-        Self { cfg, path, seed_buf: ui.seed.clone(), ui, ap: Appearance::new(), font_key: None, settings: false, applying: None, scale_buf: 1.0, applied_scale: 1.0, err: false, sel: 0, layer: 0, file: Option::None, picker: Option::None,
+        Self { cfg, path, seed_buf: ui.seed.clone(), ui, ap: Appearance::new(), font_key: None, settings: false, lock_on: false, applying: None, scale_buf: 1.0, applied_scale: 1.0, err: false, sel: 0, layer: 0, file: Option::None, picker: Option::None,
             apps: vec![], kinds, msg: String::new(), live: Client::start(move || wake.request_repaint()), pulses: Pulses::default(), live_profile: String::new() }
     }
 
@@ -365,6 +367,12 @@ impl App {
                         self.scale_buf = s;
                     });
                     note(ui, l.t("Aumenta ou diminui o app inteiro, texto e botões juntos.", "Makes the whole app bigger or smaller, text and buttons together."));
+                });
+                Self::card(ui, "Scroll Lock", |ui| {
+                    for (m, pt, en) in [(ScrollLock::All, "Pausar o XMBC (padrão do XMBC)", "Pause XMBC (XMBC default)"), (ScrollLock::Disabled, "Só os botões desativados voltam a funcionar", "Only disabled buttons come back"), (ScrollLock::Off, "Nada", "Nothing")] {
+                        ui.radio_value(&mut self.cfg.scroll_lock, m, l.t(pt, en));
+                    }
+                    note(ui, l.t("A tecla Scroll Lock liga e desliga. Vale depois de Aplicar. Ao ligar, o daemon solta o que estiver preso (botão, tecla segurada).", "The Scroll Lock key toggles it. Takes effect after Apply. When it turns on, the daemon releases anything held (button, held key)."));
                 });
                 Self::card(ui, l.t("Subtema da TUI", "TUI subtheme"), |ui| {
                     match &m3 {
@@ -537,6 +545,7 @@ impl eframe::App for App {
         let ctx = &ui.ctx().clone();
         for e in self.live.poll() { match e {
             Live::Profile(n) => self.live_profile = n,
+            Live::Lock(on) => self.lock_on = on,
             Live::Reload(ok) if self.applying.take().is_some() => { let l = self.ui.lang; self.say(if ok { Ok(l.t("aplicado", "applied")) } else { Err(l.t("o daemon recusou o arquivo (veja o log: journalctl --user -u xmbc); continua valendo o anterior", "the daemon rejected the file (see journalctl --user -u xmbc); the previous one stays active").into()) }); }
             e => self.pulses.apply(&e),
         } }
@@ -581,6 +590,10 @@ impl eframe::App for App {
                 let (dot, tip) = if up { (Color32::from_rgb(0x4c, 0xaf, 0x50), l.t("daemon conectado: os cliques acendem aqui", "daemon connected: clicks light up here")) }
                     else { (Color32::GRAY, l.t("daemon desligado: nada acende (systemctl --user start xmbc)", "daemon off: nothing lights up (systemctl --user start xmbc)")) };
                 ui.colored_label(dot, "●").on_hover_text(tip);
+                if self.lock_on && self.cfg.scroll_lock != ScrollLock::Off {
+                    let s = if self.cfg.scroll_lock == ScrollLock::All { l.t("Scroll Lock: XMBC pausado", "Scroll Lock: XMBC paused") } else { l.t("Scroll Lock: desativados voltam", "Scroll Lock: disabled buttons back") };
+                    ui.colored_label(ui.visuals().error_fg_color, s).on_hover_text(l.t("Aperte Scroll Lock de novo para voltar ao normal", "Press Scroll Lock again to go back to normal"));
+                }
             });
         }));
         let side = self.ap.look.window.sidebar_width;

@@ -5,11 +5,11 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::{Arc, Mutex};
 use xmbc_core::live::{sock_path, Live};
 
-pub struct Hub { clients: Mutex<Vec<UnixStream>>, profile: Mutex<String> }
+pub struct Hub { clients: Mutex<Vec<UnixStream>>, profile: Mutex<String>, lock: Mutex<bool> }
 
 impl Hub {
     pub fn start() -> Arc<Hub> {
-        let hub = Arc::new(Hub { clients: Mutex::new(vec![]), profile: Mutex::new(String::new()) });
+        let hub = Arc::new(Hub { clients: Mutex::new(vec![]), profile: Mutex::new(String::new()), lock: Mutex::new(false) });
         let path = sock_path();
         // socket de uma execução anterior (daemon morto) atrapalha o bind; um que ainda responde é outro daemon
         if path.exists() {
@@ -26,6 +26,7 @@ impl Hub {
                 let mut s = s;
                 let p = h.profile.lock().unwrap().clone();
                 if !p.is_empty() && s.write_all(Live::Profile(p).encode().as_bytes()).is_err() { continue; }
+                if *h.lock.lock().unwrap() && s.write_all(Live::Lock(true).encode().as_bytes()).is_err() { continue; }
                 h.clients.lock().unwrap().push(s);
             }
         });
@@ -47,4 +48,7 @@ impl Hub {
         let mut p = self.profile.lock().unwrap();
         if *p != name { *p = name.into(); drop(p); self.send(&Live::Profile(name.into())); }
     }
+
+    /// Estado do Scroll Lock: guardado para quem conectar depois e enviado a quem já está ouvindo.
+    pub fn set_lock(&self, on: bool) { *self.lock.lock().unwrap() = on; self.send(&Live::Lock(on)); }
 }

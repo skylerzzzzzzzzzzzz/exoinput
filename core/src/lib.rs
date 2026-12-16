@@ -214,11 +214,18 @@ impl Opts {
 #[serde(rename_all = "lowercase")]
 pub enum ProfileBy { #[default] Focus, Cursor }
 
+/// Scroll Lock ligado: `All` = o XMBC não mexe em nada (padrão do XMBC); `Disabled` = só os botões "Disabled" voltam a funcionar; `Off` = a tecla não faz nada.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScrollLock { #[default] All, Disabled, Off }
+impl ScrollLock { fn is_default(&self) -> bool { *self == Self::All } }
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Config {
     pub default: Profile,
     #[serde(default)] pub profiles: Vec<Profile>,
     #[serde(default)] pub profile_by: ProfileBy,
+    #[serde(default, skip_serializing_if = "ScrollLock::is_default")] pub scroll_lock: ScrollLock,
 }
 
 impl Config {
@@ -235,6 +242,8 @@ pub struct Engine {
     pub cfg: Config,
     pub layer: u8,
     pub window: WindowInfo,
+    /// Scroll Lock ligado (o daemon avisa; o efeito depende de `cfg.scroll_lock`)
+    pub locked: bool,
     latched: HashMap<Button, Action>, // ação escolhida no aperto; o soltar usa a mesma
     sticky: HashSet<Button>,          // botões com toggle ligado (StickyHold/StickyRepeat/Slow sticky...)
     slow: Option<f32>,
@@ -247,7 +256,7 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(cfg: Config) -> Self {
-        Self { cfg, layer: 1, window: WindowInfo::default(), latched: HashMap::new(), sticky: HashSet::new(), slow: None, cycle: 1.0, cycle_i: 0, chord: None, held: HashMap::new(), now: 0 }
+        Self { cfg, layer: 1, window: WindowInfo::default(), locked: false, latched: HashMap::new(), sticky: HashSet::new(), slow: None, cycle: 1.0, cycle_i: 0, chord: None, held: HashMap::new(), now: 0 }
     }
     pub fn set_window(&mut self, w: WindowInfo) { self.window = w; }
     /// Nome do perfil que vale agora (para a UI mostrar).
@@ -325,13 +334,33 @@ impl Engine {
         }
     }
 
+    /// O XMBC está pausado pelo Scroll Lock: o daemon repassa tudo sem mexer.
+    pub fn bypass(&self) -> bool { self.locked && self.cfg.scroll_lock == ScrollLock::All }
+
+    /// Liga/desliga o Scroll Lock. Ao mudar, solta tudo que estava preso (botão segurado, tecla During, sticky, repeat, chord): senão fica preso para sempre.
+    pub fn set_lock(&mut self, on: bool) -> Vec<Out> {
+        if self.locked == on { return vec![]; }
+        self.locked = on;
+        if self.cfg.scroll_lock == ScrollLock::Off { return vec![]; }
+        let mut o = vec![];
+        let held: Vec<Button> = self.latched.keys().copied().collect();
+        for b in held { o.extend(self.handle(b, false)); }
+        let st: Vec<Button> = self.sticky.drain().collect();
+        for b in st { let a = self.lookup(b); o.extend(self.release(&a, b)); } // sticky vazio => "acabou de desligar": solta a tecla/botão
+        self.slow = Option::None;
+        o.push(Out::RepeatStop);
+        o
+    }
+
     fn lookup(&self, b: Button) -> Action {
         let at = |p: &Profile| p.layers.get(self.layer as usize - 1).and_then(|l| l.get(&b)).cloned();
-        match at(self.cfg.profile_for(&self.window)) {
+        let a = match at(self.cfg.profile_for(&self.window)) {
             Some(Action::Inherit) => at(&self.cfg.default).filter(|a| *a != Action::Inherit).unwrap_or(Action::None),
             Some(a) => a,
             None => Action::None,
-        }
+        };
+        // Scroll Lock no modo "só os desativados": o botão desativado volta a funcionar
+        if a == Action::Disabled && self.locked && self.cfg.scroll_lock == ScrollLock::Disabled { Action::None } else { a }
     }
 
     /// Próxima/anterior camada pulando as marcadas com `skip_cycle`; se todas estiverem marcadas, não sai do lugar.
@@ -837,4 +866,48 @@ Middle = "PrevLayer"
 
     #[test]
     fn empty_matcher_never_matches() { assert!(!Matcher::default().matches(&w("x"))); }
+
+    #[test]
+    fn scroll_lock_modes() {
+        let cfg = |m: &str| Config::from_toml(&format!("{m}[default]\nname = \"D\"\n[[default.layers]]\nX1 = {{ Keys = {{ keys = \"c\", timing = \"During\" }} }}\nX2 = \"Disabled\"\nLeft = {{ Click = \"Right\" }}\n")).unwrap();
+        assert_eq!(cfg("").scroll_lock, ScrollLock::All);                                     // padrão do XMBC: bypass ALL
+        assert!(!toml::to_string(&cfg("")).unwrap().contains("scroll_lock"));                // padrão não vai para o arquivo
+        assert!(toml::to_string(&cfg("scroll_lock = \"off\"\n")).unwrap().contains("scroll_lock = \"off\""));
+        assert!(Config::from_toml("scroll_lock = \"x\"\n[default]\nname = \"D\"").is_err());
+        // All: pausado; a tecla During que estava segurada é solta, e o botão de volta passa limpo
+        let mut e = Engine::new(cfg(""));
+        assert!(!e.bypass());
+        assert_eq!(e.handle(Button::X1, true), vec![Out::KeyDown("c".into())]);
+        let o = e.set_lock(true);
+        assert!(e.bypass() && o.contains(&Out::KeyUp("c".into())) && o.contains(&Out::RepeatStop), "{o:?}");
+        assert_eq!(e.set_lock(true), vec![]);                                                 // sem mudança, nada
+        assert_eq!(e.handle(Button::X1, false), vec![Out::Pass]);                             // o soltar passa (o aperto foi repassado pelo daemon)
+        e.set_lock(false);
+        assert!(!e.bypass());
+        // Disabled: só o botão desativado volta; o resto segue mapeado
+        let mut e = Engine::new(cfg("scroll_lock = \"disabled\"\n"));
+        assert_eq!(e.handle(Button::X2, true), vec![]);                                       // desativado
+        e.handle(Button::X2, false);
+        e.set_lock(true);
+        assert!(!e.bypass());
+        assert_eq!(e.handle(Button::X2, true), vec![Out::Pass]);                              // voltou a funcionar
+        e.handle(Button::X2, false);
+        assert_eq!(e.handle(Button::Left, true), vec![Out::Btn(Button::Right, true)]);        // mapeado continua mapeado
+        // Off: a tecla não faz nada
+        let mut e = Engine::new(cfg("scroll_lock = \"off\"\n"));
+        e.set_lock(true);
+        assert!(!e.bypass());
+        assert_eq!(e.handle(Button::X2, true), vec![]);
+    }
+
+    #[test]
+    fn scroll_lock_releases_sticky_hold_and_slow() {
+        let mut e = Engine::new(Config::from_toml("[default]\nname = \"D\"\n[[default.layers]]\nX1 = { Keys = { keys = \"a\", timing = \"StickyHold\" } }\nX2 = { Slow = { factor = 0.5, sticky = true } }\n").unwrap());
+        e.handle(Button::X1, true); e.handle(Button::X1, false);                              // liga o sticky: tecla fica descida
+        e.handle(Button::X2, true); e.handle(Button::X2, false);
+        assert_eq!(e.speed(), 0.5);
+        let o = e.set_lock(true);
+        assert!(o.contains(&Out::KeyUp("a".into())), "{o:?}");                                // tecla não fica presa
+        assert_eq!(e.speed(), 1.0);
+    }
 }

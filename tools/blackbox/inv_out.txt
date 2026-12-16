@@ -1,0 +1,21 @@
+  Invert=false  sem mapeamento  roda física +120:
+      16 ms  tk    wheel +120   
+  Invert=false  sem mapeamento  roda física -120:
+       1 ms  tk    wheel -120   
+  Invert=false  MAPEADA (cima->a, baixo->b)  roda física +120:
+      32 ms  key   vk41 down    INJ
+      35 ms  key   vk41 up      INJ
+  Invert=false  MAPEADA (cima->a, baixo->b)  roda física -120:
+      31 ms  key   vk42 down    INJ
+      34 ms  key   vk42 up      INJ
+  Invert=true  sem mapeamento  roda física +120:
+       6 ms  tk    wheel +120   
+  Invert=true  sem mapeamento  roda física -120:
+       5 ms  tk    wheel +120   
+  Invert=true  MAPEADA (cima->a, baixo->b)  roda física +120:
+      31 ms  key   vk41 down    INJ
+      34 ms  key   vk41 up      INJ
+  Invert=true  MAPEADA (cima->a, baixo->b)  roda física -120:
+      32 ms  key   vk41 down    INJ
+      34 ms  key   vk41 up      INJ
+restaurado: {'speed': 10, 'lines': 3, 'epp': [6, 10, 1], 'swap': 0} | original: {'speed': 10, 'lines': 3, 'epp': [6, 10, 1], 'swap': 0}

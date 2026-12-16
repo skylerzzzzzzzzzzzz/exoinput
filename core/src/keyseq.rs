@@ -147,6 +147,7 @@ mod tests {
     #[test]
     fn xmbc_examples_from_its_own_help_text() {
         assert_eq!(parse("{ALT}{F4}").steps, vec![d("leftalt"), d("f4"), u("f4"), u("leftalt")]);
+        assert_eq!(parse("A").steps, parse("a").steps);                                // medido no XMBC (exp_inv_shift.py shift): `A` manda só a tecla A, sem Shift
         assert_eq!(parse("{CTRL}A{CTRL}S").steps, vec![d("leftctrl"), d("a"), u("a"), u("leftctrl"), d("leftctrl"), d("s"), u("s"), u("leftctrl")]);
         assert_eq!(parse("{HOLDMS:50}r").steps, vec![d("r"), Wait(50), u("r")]);
         assert_eq!(parse("{PRESS}abc{WAITMS100}{RELEASE}cba").steps, vec![d("a"), d("b"), d("c"), Wait(100), u("c"), u("b"), u("a")]);

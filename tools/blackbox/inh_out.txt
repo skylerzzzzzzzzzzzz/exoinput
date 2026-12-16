@@ -1,0 +1,9 @@
+  Default Invert=true , app Invert=false  (aquecimento): +120->wheel +120   -120->wheel -120
+  Default Invert=true , app Invert=false: +120->wheel +120   -120->wheel -120
+  Default Invert=true , app Invert=true   (aquecimento): +120->wheel -120   -120->wheel +120
+  Default Invert=true , app Invert=true : +120->-   -120->-
+  Default Invert=false, app Invert=false  (aquecimento): +120->wheel +120   -120->wheel -120
+  Default Invert=false, app Invert=false: +120->wheel +120   -120->wheel -120
+  Default Override Speed=3, app sem override: velocidade do Windows com o app ATIVO = 3 (10 = própria/sistema, 3 = herdou)
+  Default Override Speed=3, app sem override: velocidade do Windows com o app ATIVO = 3 (10 = própria/sistema, 3 = herdou)
+restaurado: {'speed': 10, 'lines': 3, 'epp': [6, 10, 1], 'swap': 0} | original: {'speed': 10, 'lines': 3, 'epp': [6, 10, 1], 'swap': 0}

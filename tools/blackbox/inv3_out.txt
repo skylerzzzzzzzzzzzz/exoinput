@@ -1,0 +1,10 @@
+  Invert=true sem mapeamento, giro +120 (depois de mover):
+       6 ms  tk    wheel -120   
+  Invert=true sem mapeamento, giro -120 (depois de mover):
+       6 ms  tk    wheel +120   
+  Invert=true sem mapeamento, giro +120 (depois de mover):
+       6 ms  tk    wheel -120   
+  Invert=true MAPEADA cima->a baixo->b, giro +120 (depois de mover):
+  Invert=true MAPEADA cima->a baixo->b, giro -120 (depois de mover):
+  Invert=true MAPEADA cima->a baixo->b, giro +120 (depois de mover):
+restaurado: {'speed': 10, 'lines': 3, 'epp': [6, 10, 1], 'swap': 0} | original: {'speed': 10, 'lines': 3, 'epp': [6, 10, 1], 'swap': 0}

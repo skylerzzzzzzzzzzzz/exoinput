@@ -89,3 +89,12 @@ Medido com `exp_held_actions.py` e `exp_actions2.py` (X1/X2 com a ação; aperto
 Não observado: **Tilt Left/Right** (65, 66) e **Scroll Window Up** (67) não geraram nenhum evento no hook de baixo nível (o XMBC provavelmente manda mensagem direta à janela). Não sei o que fazem na prática; o meu motor trata tilt como roda horizontal.
 O dropdown tem **115 ações** (códigos 0–139 com lacunas). Os códigos estão em `tools/blackbox/actions_map.json`, mas só os nomes acima foram conferidos por comportamento; o resto da lista ainda não foi transcrito.
 Linha solta sem explicação: num teste de Sticky dentro do Held apareceu um `L down` em 0 ms que não pude atribuir (suspeita: contaminação do meu próprio clique de limpeza).
+
+## Mouse speed, scroll invert, uppercase keys, inheritance (2026-12-15, XMBC 2.20.5)
+Method: only my own XMBC instance (no admin), the user's copy closed; each round starts XMBC with a generated XML for a `python.exe` profile and reads the global hook + the window (`tools/blackbox/exp_curve.py`, `exp_inv_shift.py`). The **first round after starting XMBC is often empty or raw** (it does not know the profile until a mouse-move event), so only rounds after a mouse move count.
+
+- **Speed**: XMBC has no curve of its own. The XML `Speed` (1-20) is written to the Windows pointer speed. The curve is Windows' (enhance precision off), same for 1 px x200, 100 px x1, 5 px x40: 1=1/32, 2=1/16, 3=1/8, 4..10=(v-2)/8, 11..20=1+0.25*(v-10). `curve_out.txt`
+- **Invert scrolling applies to the MAPPED wheel too**: with Invert on, turning up fires the WheelDown mapping and the other way round (`inv4_out.txt`, rows "move antes"; unmapped and mapped agree). Seen once cleanly for the mapped case (the other mapped rounds were start-up noise)
+- **Uppercase**: `A` sends only the A key, no Shift (identical to `a`); `{SHIFT}a` sends Shift down, a, a up, Shift up. `shift_out.txt`, `shift2_out.txt`
+- **Scrolling options are not inherited**: Default Invert=true + app Invert=false -> the app is not inverted. Each profile uses its own. `inh_out.txt`
+- **Speed is not reverted when the profile changes**: a profile without "Override speed" leaves the previous profile's speed in Windows until another override or XMBC exiting (first measurement, round 1, before it was discarded for leaking state; then the second run in `inh_out.txt` shows speed 3 with the app active while only the Default overrides it, which fits both "leftover" and "inherited"). **Not decided**; ExoInput does not copy this: no override = speed 1.0

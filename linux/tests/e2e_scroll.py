@@ -37,15 +37,15 @@ r = []
 def check(nome, cond, ev=""): r.append(cond); print("PASS" if cond else "FAIL", nome, "" if cond else ev)
 
 got()                                                                           # esvazia
-send(e.EV_REL, e.REL_WHEEL, -1)                                                 # WheelDown (sem mapeamento): invertido (+1) x lines 6/3 = +2
-check("roda sem mapeamento: invertida e 6 linhas (x2)", got() == [(e.EV_REL, e.REL_WHEEL, 2)], got())
+send(e.EV_REL, e.REL_WHEEL, 1)                                                  # para cima = WheelDown depois de invertida (sem mapeamento): sai -1 x lines 6/3 = -2
+ev = got(); check("roda sem mapeamento: invertida e 6 linhas (x2)", ev == [(e.EV_REL, e.REL_WHEEL, -2)], ev)
 send(e.EV_REL, e.REL_HWHEEL, 1)                                                 # horizontal não está invertida; escala vale: +2
 check("roda horizontal: só escala (invert_h desligado)", got() == [(e.EV_REL, e.REL_HWHEEL, 2)])
 
-for _ in range(3): send(e.EV_REL, e.REL_WHEEL, 1); time.sleep(0.05)             # WheelUp mapeada (clique do meio) x3 em 150 ms
+for _ in range(3): send(e.EV_REL, e.REL_WHEEL, -1); time.sleep(0.05)            # com invert, girar para baixo = WheelUp mapeada (medido no XMBC): clique do meio x3 em 150 ms
 ev = got()
 check("roda mapeada repetida dentro de 400 ms: só 1 clique do meio", ev == [(e.EV_KEY, e.BTN_MIDDLE, 1), (e.EV_KEY, e.BTN_MIDDLE, 0)], ev)
-time.sleep(0.5); send(e.EV_REL, e.REL_WHEEL, 1)
+time.sleep(0.5); send(e.EV_REL, e.REL_WHEEL, -1)
 ev = got()
 check("depois dos 400 ms a roda mapeada volta a valer", ev == [(e.EV_KEY, e.BTN_MIDDLE, 1), (e.EV_KEY, e.BTN_MIDDLE, 0)], ev)
 

@@ -1,0 +1,8 @@
+  keys='x' no X1:
+  keys='a' no X1:
+       7 ms  key   vk41 down    INJ
+      57 ms  key   vk41 up      INJ
+  keys='A' no X1:
+       4 ms  key   vk41 down    INJ
+      54 ms  key   vk41 up      INJ
+restaurado: {'speed': 10, 'lines': 3, 'epp': [6, 10, 1], 'swap': 0} | original: {'speed': 10, 'lines': 3, 'epp': [6, 10, 1], 'swap': 0}

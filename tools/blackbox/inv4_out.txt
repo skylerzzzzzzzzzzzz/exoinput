@@ -1,0 +1,5 @@
+  Invert=false sem mover : +120->-  -120->-  +120->-  -120->-
+  Invert=false move antes: +120->vk41  -120->vk42  +120->vk41  -120->vk42
+  Invert=true sem mover : +120->vk41  -120->vk41  +120->vk42  -120->vk41
+  Invert=true move antes: +120->vk42  -120->vk41  +120->vk42  -120->vk41
+restaurado: {'speed': 10, 'lines': 3, 'epp': [6, 10, 1], 'swap': 0} | original: {'speed': 10, 'lines': 3, 'epp': [6, 10, 1], 'swap': 0}

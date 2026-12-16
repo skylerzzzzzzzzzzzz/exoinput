@@ -209,7 +209,9 @@ fn handle_device(mut dev: Device, sh: Arc<Shared>) {
             }
             if t == EventType::KEY && v == 2 && from_code(KeyCode(c)).is_some() { continue; }
             if t == EventType::RELATIVE && (c == RelativeAxisCode::REL_WHEEL.0 || c == RelativeAxisCode::REL_HWHEEL.0) && v != 0 {
-                let b = match (c == RelativeAxisCode::REL_WHEEL.0, v > 0) { (true, true) => Button::WheelUp, (true, false) => Button::WheelDown,
+                // "Inverter rolagem" vale também para a roda MAPEADA (medido no XMBC): com ele ligado, girar para cima aciona o mapeamento de WheelDown
+                let inv = { let e = sh.eng.lock().unwrap(); let s = &e.profile().scroll; if c == RelativeAxisCode::REL_WHEEL.0 { s.invert } else { s.invert_h } };
+                let b = match (c == RelativeAxisCode::REL_WHEEL.0, (v > 0) != inv) { (true, true) => Button::WheelUp, (true, false) => Button::WheelDown,
                     (false, true) => Button::WheelRight, (false, false) => Button::WheelLeft };
                 let mut eng = sh.eng.lock().unwrap();
                 if eng.action_for(b) != Action::None { // roda mapeada: "ignorar rolagem repetida" descarta antes de qualquer efeito (camada, tecla...)

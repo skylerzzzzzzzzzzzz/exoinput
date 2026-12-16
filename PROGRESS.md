@@ -373,3 +373,8 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 - REA: não usado neste item (mexe em código nosso + changelog público do XMBC; nenhum binário do XMBC foi analisado).
 
 - [x] Robustez — X1/X2 explícitos: testes cobrem X2 cancelando o repeat do X1 (e soltar o X1 não para o novo) e o debounce engolindo quique em X1/X2 (são botões físicos: `Left/Right/Middle/X1/X2`; roda e teclado ficam fora). Core 82 verdes.
+
+## Release v0.2.1
+- [x] Versões 0.2.1 nos 4 crates + `Cargo.lock` regenerado na VM (entradas exoinput 0.2.1), PKGBUILDs `pkgver=0.2.1`, README aponta v0.2.1. Testes antes da tag: core 82, GUI 13, linux 2, TUI 15. Tag `v0.2.1` (commit `80bc9ba`, tag `9e3b6d1`).
+- [x] **Release** https://github.com/skylerzzzzzzzzzzzz/exoinput/releases/tag/v0.2.1 — asset `exoinput-x86_64.AppImage` 12.397.048 bytes, sha256 `0b7595fb46b23091c7ab4d564bafdac47a27f8d0c5cadd7950b239ca0f230ca5` (igual ao digest da API); extraído contém os 3 binários e as strings novas de debounce (TUI "Ignorar cliques repetidos", GUI "Ignore repeated clicks of the same button").
+- [x] **AUR v0.2.1**: tarball da tag sha256 `8916e5e0ad574000d15d01d9d82b279ec3ed10f5bb860b7bb192ac7cd0893fae` no `packaging/aur/PKGBUILD` + `.SRCINFO` regenerado; `makepkg -sf --noconfirm` em pasta limpa na VM gerou `exoinput-0.2.1-1-x86_64.pkg.tar.zst` (10.660.298 bytes, 34 arquivos). `~/aur-publish/exoinput` atualizado e commitado (`exoinput 0.2.1-1`); publicação segue bloqueada pelo cadastro fechado da AUR.

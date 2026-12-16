@@ -1,4 +1,4 @@
-# Maintainer: ExoInput <https://github.com/skylerzzzzzzzzzzzz/exoinput>
+# Maintainer: skylerzzzzzzzzzzzz <skylerzzzzzzzzzzzz@users.noreply.github.com>
 # AUR-ready: builds from the GitHub release tarball (needs the tag pushed).
 pkgname=exoinput
 pkgver=0.2.0

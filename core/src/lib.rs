@@ -203,6 +203,8 @@ pub struct Opts {
     pub swap_buttons: bool,
     /// Comando (`sh -c`) rodado quando o perfil passa a valer.
     #[serde(skip_serializing_if = "Option::is_none")] pub run_command: Option<String>,
+    /// Debounce: ignora um botão físico apertado de novo em menos de N ms desde o último aperto aceito (e o soltar desse aperto ignorado).
+    #[serde(skip_serializing_if = "Option::is_none")] pub debounce_ms: Option<u32>,
 }
 impl Opts {
     /// Curva do Windows (SPI_SETMOUSESPEED 1..20, sem "aprimorar precisão"), medida em exp_curve.py: o XMBC só liga esse valor.
@@ -275,11 +277,14 @@ pub struct Engine {
     chord: Option<ChordState>,
     held: HashMap<Button, HeldState>,
     now: u64,                         // ms, atualizado por `tick`
+    repeat_owner: Option<Button>,     // dono do slot de repeat (Keys Repeat / Scroll / StickyRepeat)
+    last_down: HashMap<Button, u64>,  // último aperto aceito (para debounce)
+    debounced: HashSet<Button>,       // apertos ignorados pelo debounce; o soltar deles também é engolido
 }
 
 impl Engine {
     pub fn new(cfg: Config) -> Self {
-        Self { cfg, layer: 1, window: WindowInfo::default(), locked: false, latched: HashMap::new(), sticky: HashSet::new(), slow: None, cycle: 1.0, cycle_i: 0, chord: None, held: HashMap::new(), now: 0 }
+        Self { cfg, layer: 1, window: WindowInfo::default(), locked: false, latched: HashMap::new(), sticky: HashSet::new(), slow: None, cycle: 1.0, cycle_i: 0, chord: None, held: HashMap::new(), now: 0, repeat_owner: None, last_down: HashMap::new(), debounced: HashSet::new() }
     }
     pub fn set_window(&mut self, w: WindowInfo) {
         let n = self.cfg.profile_for(&w).layers.len().clamp(1, 5) as u8;
@@ -369,7 +374,9 @@ impl Engine {
     pub fn set_lock(&mut self, on: bool) -> Vec<Out> {
         if self.locked == on { return vec![]; }
         self.locked = on;
+        self.debounced.clear();
         if self.cfg.scroll_lock == ScrollLock::Off { return vec![]; }
+        self.repeat_owner = Option::None; // o RepeatStop já vai no fim; soltar o repetidor depois não manda outro
         let mut o = vec![];
         let held: Vec<Button> = self.latched.keys().copied().collect();
         for b in held { o.extend(self.release_locked(b)); }
@@ -426,10 +433,33 @@ impl Engine {
     /// Evento de botão (roda: chame down=true e depois down=false).
     pub fn handle(&mut self, b: Button, down: bool) -> Vec<Out> {
         if !down {
+            if self.debounced.remove(&b) { return vec![]; } // o aperto foi descartado pelo debounce: o soltar também some
             if let Some(h) = self.held.remove(&b) { self.latched.remove(&b); return self.end_held(b, h); }
             if self.chord.as_ref().is_some_and(|c| c.b == b) { self.latched.remove(&b); return self.end_chord(); }
             return match self.latched.remove(&b) { Some(a) => self.release(&a, b), None => vec![Out::Pass] };
         }
+        // down repetido sem soltar (bounce): o botão já está preso (latched/held/chord); ignorar
+        if self.latched.contains_key(&b) || self.debounced.contains(&b) { return vec![]; }
+        // debounce (só botões físicos; roda não): aperto do mesmo botão em menos de debounce_ms do último aceito é ignorado junto com o soltar
+        if matches!(b, Button::Left | Button::Right | Button::Middle | Button::X1 | Button::X2) {
+            if let Some(ms) = self.profile().opts.debounce_ms.filter(|m| *m > 0) {
+                if let Some(&prev) = self.last_down.get(&b) {
+                    if self.now.saturating_sub(prev) < ms as u64 { self.debounced.insert(b); return vec![]; }
+                }
+            }
+            self.last_down.insert(b, self.now);
+        }
+        // outro botão apertado com um repeat ativo: para o repeat antes de processar o botão (#816/#822)
+        let stop = if let Some(o) = self.repeat_owner.filter(|o| *o != b) {
+            self.repeat_owner = Option::None;
+            self.sticky.remove(&o); // Sticky Repeat cancelado por outro botão solta o toggle (o próximo aperto liga de novo)
+            vec![Out::RepeatStop]
+        } else { vec![] };
+        let outs = self.handle_down(b);
+        if stop.is_empty() { outs } else { stop.into_iter().chain(outs).collect() }
+    }
+
+    fn handle_down(&mut self, b: Button) -> Vec<Out> {
         // outro botão enquanto um chord está aberto: usa o mapa do chord (some se o default já disparou por tempo/movimento)
         if let Some(c) = &mut self.chord {
             if c.b != b && (!c.cfg.block || !c.fired) {
@@ -471,7 +501,7 @@ impl Engine {
             DoubleClickDrag(t) => vec![Out::Btn(*t, true), Out::Btn(*t, false), Out::Btn(*t, true)],
             StickyHold(t) => if self.toggle(b) { vec![Out::Btn(*t, true)] } else { vec![] }, // desliga ao SOLTAR (medido no XMBC)
             // shortcut: usa o mesmo slot de repeat das teclas; soltar um botão com Scroll para qualquer repeat. Tilt repete? não medido.
-            Scroll { dx, dy } => vec![Out::Scroll(*dx, *dy), Out::ScrollRepeat(*dx, *dy)],
+            Scroll { dx, dy } => { self.repeat_owner = Some(b); vec![Out::Scroll(*dx, *dy), Out::ScrollRepeat(*dx, *dy)] },
             Media(m) => vec![Out::Media(*m)],
             Window(w) => vec![Out::Window(*w)],
             Run(c) => vec![Out::Run(c.clone())],
@@ -492,8 +522,8 @@ impl Engine {
                     KeyTiming::Pressed | KeyTiming::PressedThread | KeyTiming::Both => vec![Out::Tap(k)],
                     KeyTiming::Released | KeyTiming::ReleasedThread => vec![],
                     KeyTiming::During => vec![Out::KeyDown(k)],
-                    KeyTiming::Repeat => vec![Out::RepeatStart(k)],
-                    KeyTiming::StickyRepeat => vec![if self.toggle(b) { Out::RepeatStart(k) } else { Out::RepeatStop }],
+                    KeyTiming::Repeat => { self.repeat_owner = Some(b); vec![Out::RepeatStart(k)] }
+                    KeyTiming::StickyRepeat => if self.toggle(b) { self.repeat_owner = Some(b); vec![Out::RepeatStart(k)] } else if self.repeat_owner == Some(b) { self.repeat_owner = Option::None; vec![Out::RepeatStop] } else { vec![] },
                     KeyTiming::StickyHold => if self.toggle(b) { vec![Out::KeyDown(k)] } else { vec![] }, // desliga ao SOLTAR (medido no XMBC)
                 };
                 if !*block || self.cfg.pass_original { o.insert(0, Out::Pass); } // o botão original chega primeiro; as teclas saem em seguida (o XMBC as manda numa thread à parte)
@@ -508,13 +538,13 @@ impl Engine {
             None => vec![Out::Pass],
             Click(t) | DoubleClickDrag(t) => vec![Out::Btn(*t, false)],
             StickyHold(t) if !self.sticky.contains(&b) => vec![Out::Btn(*t, false)], // acabou de desligar
-            Scroll { .. } => vec![Out::RepeatStop],
+            Scroll { .. } => if self.repeat_owner == Some(b) { self.repeat_owner = Option::None; vec![Out::RepeatStop] } else { vec![] },
             Slow { sticky: false, .. } => { self.slow = Option::None; vec![] }
             Keys { keys, timing, block } => {
                 let mut o = match timing {
                     KeyTiming::Released | KeyTiming::ReleasedThread | KeyTiming::Both => vec![Out::Tap(keys.clone())],
                     KeyTiming::During => vec![Out::KeyUp(keys.clone())],
-                    KeyTiming::Repeat => vec![Out::RepeatStop],
+                    KeyTiming::Repeat => if self.repeat_owner == Some(b) { self.repeat_owner = Option::None; vec![Out::RepeatStop] } else { vec![] },
                     KeyTiming::StickyHold if !self.sticky.contains(&b) => vec![Out::KeyUp(keys.clone())], // acabou de desligar
                     _ => vec![],
                 };
@@ -993,6 +1023,59 @@ Middle = "PrevLayer"
         let o: Vec<Out> = e.set_lock(true).into_iter().filter(|x| *x != Out::RepeatStop).collect();
         assert!(o.is_empty(), "nao pode virar clique: {o:?}");
         assert!(e.held.is_empty() && e.chord.is_none() && e.latched.is_empty());
+    }
+
+    #[test]
+    fn other_button_stops_repeat_and_old_release_does_not_stop_the_new_repeat() {
+        let mut e = eng("[default]\nname = \"D\"\n[[default.layers]]\nX1 = { Keys = { keys = \"a\", timing = \"Repeat\" } }\nX2 = { Keys = { keys = \"b\", timing = \"Repeat\" } }\nLeft = { Click = \"Middle\" }\n");
+        assert_eq!(e.handle(X1, true), vec![Out::RepeatStart("a".into())]);              // X1 repete "a"
+        // outro botão apertado: para o repeat antes de processar o botão
+        assert_eq!(e.handle(Left, true), vec![Out::RepeatStop, Out::Btn(Middle, true)]);
+        e.handle(Left, false);
+        assert_eq!(e.handle(X1, false), vec![]);                                         // soltar o X1 cancelado não manda outro Stop
+        assert_eq!(e.handle(X2, true), vec![Out::RepeatStart("b".into())]);             // X2 repete "b"
+        assert_eq!(e.handle(X1, true), vec![Out::RepeatStop, Out::RepeatStart("a".into())]); // X1 de novo para o "b" e começa o "a"
+        assert_eq!(e.handle(X2, false), vec![]);                                         // soltar o X2 (antigo dono) não para o "a"
+        assert_eq!(e.handle(X1, false), vec![Out::RepeatStop]);
+        // Scroll repeat também para com outro botão, e soltar o antigo não para o novo
+        let mut e = eng("[default]\nname = \"D\"\n[[default.layers]]\nX2 = { Scroll = { dx = 0, dy = 1 } }\nLeft = { Click = \"Middle\" }\n");
+        assert_eq!(e.handle(X2, true), vec![Out::Scroll(0, 1), Out::ScrollRepeat(0, 1)]);
+        assert_eq!(e.handle(Left, true), vec![Out::RepeatStop, Out::Btn(Middle, true)]);
+        e.handle(Left, false);
+        assert_eq!(e.handle(X2, false), vec![]);
+    }
+
+    #[test]
+    fn sticky_repeat_still_toggles_off_and_cancels_on_other_button() {
+        let mut e = one(keys("a", KeyTiming::StickyRepeat));
+        assert_eq!(e.handle(X1, true), vec![Out::RepeatStart("a".into())]); e.handle(X1, false);
+        assert_eq!(e.handle(Left, true), vec![Out::RepeatStop, Out::Pass]); // outro botão para o repeat
+        e.handle(Left, false);
+        assert_eq!(e.handle(X1, true), vec![Out::RepeatStart("a".into())]); e.handle(X1, false); // liga de novo
+        assert_eq!(e.handle(X1, true), vec![Out::RepeatStop]); e.handle(X1, false);             // 2º aperto desliga
+    }
+
+    #[test]
+    fn debounce_ignores_bouncy_clicks_only_for_physical_buttons() {
+        let cfg = |d: &str| format!("[default]\nname = \"D\"\n[default.opts]\ndebounce_ms = {d}\n[[default.layers]]\nLeft = {{ Click = \"Right\" }}\nX1 = {{ Keys = {{ keys = \"c\", timing = \"Pressed\" }} }}\nX2 = {{ Scroll = {{ dx = 0, dy = 1 }} }}\n");
+        // sem debounce: dois cliques rápidos passam
+        let mut e = eng(&cfg("0"));
+        assert_eq!(e.handle(Left, true), vec![Out::Btn(Right, true)]); e.handle(Left, false);
+        assert_eq!(e.handle(Left, true), vec![Out::Btn(Right, true)]); e.handle(Left, false);
+        // com 80 ms: o 2º clique dentro de 80 ms some (aperto e soltar); depois de 80 ms vale
+        let mut e = eng(&cfg("80"));
+        e.tick(1000); assert_eq!(e.handle(Left, true), vec![Out::Btn(Right, true)]); e.handle(Left, false);
+        e.tick(1020); assert_eq!(e.handle(Left, true), vec![]); assert_eq!(e.handle(Left, false), vec![]);
+        e.tick(1100); assert_eq!(e.handle(Left, true), vec![Out::Btn(Right, true)]); e.handle(Left, false);
+        // down repetido sem soltar (bounce no meio do aperto) não duplica a ação nem atrapalha o soltar
+        e.tick(2000); assert_eq!(e.handle(Left, true), vec![Out::Btn(Right, true)]);
+        assert_eq!(e.handle(Left, true), vec![]);
+        assert_eq!(e.handle(Left, false), vec![Out::Btn(Right, false)]);
+        // roda não é debounced
+        e.tick(2100); assert!(e.handle(X2, true).contains(&Out::Scroll(0, 1))); e.handle(X2, false);
+        e.tick(2200); assert!(e.handle(X2, true).contains(&Out::Scroll(0, 1))); e.handle(X2, false); // > 80 ms: aceito (X1/X2 são botões físicos)
+        // outro botão físico é independente
+        e.tick(2210); assert_eq!(e.handle(X1, true), vec![Out::Tap("c".into())]);
     }
 
     #[test]

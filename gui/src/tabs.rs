@@ -57,6 +57,7 @@ pub fn options(ui: &mut Ui, p: &mut Profile, l: Lang) {
     unsupported(ui, l.t("Prender o cursor na janela ativa", "Clip (lock) mouse cursor to active window"), l);
     opt_u32(ui, l.t("Ignorar rolagem vertical remapeada repetida por", "Ignore repeated remapped vertical scroll for"), &mut p.opts.ignore_v_ms, 200, "ms");
     opt_u32(ui, l.t("Ignorar rolagem horizontal remapeada repetida por", "Ignore repeated remapped horizontal scroll for"), &mut p.opts.ignore_h_ms, 400, "ms");
+    opt_u32(ui, l.t("Ignorar cliques repetidos do mesmo botão por", "Ignore repeated clicks of the same button for"), &mut p.opts.debounce_ms, 50, "ms");
     ui.horizontal(|ui| {
         ui.label(l.t("Trocar botões primário e secundário", "Switch primary and secondary mouse buttons"));
         crate::bare_combo(ui, |ui| { egui::ComboBox::from_id_salt("swap").selected_text(if p.opts.swap_buttons { l.t("Trocados", "Switched") } else { l.t("Padrão", "Default") }).show_ui(ui, |ui| {

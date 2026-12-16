@@ -13,7 +13,10 @@ use exoinput_core::live::Live;
 use exoinput_core::theme::Lang;
 use exoinput_core::*;
 
-struct Shared { eng: Mutex<Engine>, out: Mutex<VirtualDevice>, repeat: Mutex<Option<Arc<AtomicBool>>>, hub: Arc<hub::Hub> }
+/// Ordem dos locks: `eng` -> `repeat` -> `out` (e `hub` só enquanto `eng` está preso no `announce`, nunca o contrário).
+/// As threads de repeat só pegam `out`; o laço do mouse nunca segura `eng` enquanto pega `out` (via `to_events`).
+/// `bypass` espelha `eng.bypass()` para o laço do mouse não pegar `eng` a cada evento (movimento a 1000 Hz).
+struct Shared { eng: Mutex<Engine>, out: Mutex<VirtualDevice>, repeat: Mutex<Option<Arc<AtomicBool>>>, bypass: AtomicBool, hub: Arc<hub::Hub> }
 
 /// Avisa as UIs do botão apertado/solto e do que ele faz agora. Só botões do mouse; nada se ninguém ouve.
 fn announce(sh: &Shared, e: &Engine, b: Button, down: bool) {
@@ -42,21 +45,35 @@ fn seq(s: &str) -> Vec<Step> {
     p.steps
 }
 
+/// Dorme em fatias de 5 ms olhando o stop (cancelar repeat não espera o WAIT/TAP inteiro). Devolve true se parou.
+fn sleep_or_stop(ms: u64, stop: Option<&AtomicBool>) -> bool {
+    let mut left = ms;
+    while left > 0 {
+        if stop.is_some_and(|s| s.load(Ordering::Relaxed)) { return true; }
+        let d = left.min(5);
+        thread::sleep(Duration::from_millis(d));
+        left -= d;
+    }
+    stop.is_some_and(|s| s.load(Ordering::Relaxed))
+}
+
 /// Roda os passos. Esvazia `pending` antes (ordem dos eventos). Tecla ainda apertada no fim é solta: o XMBC exige {RELEASE}, mas tecla presa é pior que desvio.
-fn run_steps(sh: &Shared, pending: &mut Vec<InputEvent>, steps: &[Step]) {
+/// `stop` (só no repeat) interrompe WAIT/TAP e não começa um passo novo; o que já desceu sobe no fim (sem tecla presa, sem repetição atrasada).
+fn run_steps(sh: &Shared, pending: &mut Vec<InputEvent>, steps: &[Step], stop: Option<&AtomicBool>) {
     let flush = |buf: &mut Vec<InputEvent>| { if !buf.is_empty() { let _ = sh.out.lock().unwrap().emit(buf); buf.clear(); } };
     let mut buf = std::mem::take(pending);
     let (mut last_down, mut last_up) = (false, false);
     let mut held: Vec<KeyCode> = vec![];
     for s in steps {
+        if stop.is_some_and(|s| s.load(Ordering::Relaxed)) { break; }
         match s {
             Step::Down(n) => { let Some(c) = code(n) else { continue }; if last_up { flush(&mut buf); } buf.push(k(c, 1)); if !held.contains(&c) { held.push(c); } (last_down, last_up) = (true, false); }
             Step::Up(n) => {
                 let Some(c) = code(n) else { continue };
-                if last_down { flush(&mut buf); thread::sleep(Duration::from_millis(TAP_MS)); } // o XMBC segura a tecla ~3 ms (medido)
+                if last_down { flush(&mut buf); sleep_or_stop(TAP_MS, stop); } // o XMBC segura a tecla ~3 ms (medido)
                 buf.push(k(c, 0)); held.retain(|h| *h != c); (last_down, last_up) = (false, true);
             }
-            Step::Wait(ms) => { flush(&mut buf); thread::sleep(Duration::from_millis(*ms as u64)); (last_down, last_up) = (false, false); }
+            Step::Wait(ms) => { flush(&mut buf); (last_down, last_up) = (false, false); if sleep_or_stop(*ms as u64, stop) { break; } }
             Step::Wheel(dx, dy) => buf.extend([(RelativeAxisCode::REL_HWHEEL, *dx), (RelativeAxisCode::REL_WHEEL, *dy)].into_iter().filter(|(_, v)| *v != 0).map(|(a, v)| rel(a, v))),
         }
     }
@@ -66,8 +83,8 @@ fn run_steps(sh: &Shared, pending: &mut Vec<InputEvent>, steps: &[Step]) {
 
 /// Com {WAIT..}/{HOLD..} a sequência dorme: vai para outra thread (o XMBC também manda as teclas em thread própria) para o laço do mouse não parar.
 fn send(sh: &Arc<Shared>, pending: &mut Vec<InputEvent>, steps: Vec<Step>) {
-    if steps.iter().any(|s| matches!(s, Step::Wait(_))) { let sh = sh.clone(); thread::spawn(move || run_steps(&sh, &mut vec![], &steps)); }
-    else { run_steps(sh, pending, &steps); }
+    if steps.iter().any(|s| matches!(s, Step::Wait(_))) { let sh = sh.clone(); thread::spawn(move || run_steps(&sh, &mut vec![], &steps, None)); }
+    else { run_steps(sh, pending, &steps, None); }
 }
 
 fn btn_code(b: Button) -> Option<KeyCode> {
@@ -102,8 +119,8 @@ fn to_events(sh: &Arc<Shared>, outs: Vec<Out>, orig: Option<InputEvent>) -> Vec<
                 if let Some(old) = sh.repeat.lock().unwrap().replace(stop.clone()) { old.store(true, Ordering::Relaxed); }
                 let (sh, steps) = (sh.clone(), seq(&s));
                 thread::spawn(move || while !stop.load(Ordering::Relaxed) {
-                    run_steps(&sh, &mut vec![], &steps);
-                    thread::sleep(Duration::from_millis(REPEAT_MS));
+                    run_steps(&sh, &mut vec![], &steps, Some(&stop));
+                    if sleep_or_stop(REPEAT_MS, Some(&stop)) { break; }
                 });
             }
             Out::ScrollRepeat(dx, dy) => {
@@ -111,8 +128,7 @@ fn to_events(sh: &Arc<Shared>, outs: Vec<Out>, orig: Option<InputEvent>) -> Vec<
                 if let Some(old) = sh.repeat.lock().unwrap().replace(stop.clone()) { old.store(true, Ordering::Relaxed); }
                 let sh = sh.clone();
                 thread::spawn(move || loop { // dorme antes de emitir: um toque curto não deve gerar rolagem extra
-                    thread::sleep(Duration::from_millis(SCROLL_REPEAT_MS));
-                    if stop.load(Ordering::Relaxed) { break; }
+                    if sleep_or_stop(SCROLL_REPEAT_MS, Some(&stop)) { break; }
                     let ev: Vec<_> = [(RelativeAxisCode::REL_HWHEEL, dx), (RelativeAxisCode::REL_WHEEL, dy)].into_iter().filter(|(_, v)| *v != 0).map(|(a, v)| rel(a, v)).collect();
                     let _ = sh.out.lock().unwrap().emit(&ev);
                 });
@@ -156,7 +172,8 @@ fn mirror_tablet(d: &Device) -> std::io::Result<VirtualDevice> {
 
 /// Liga/desliga o Scroll Lock no motor, solta o que ficou preso e avisa as telas.
 fn set_lock(sh: &Arc<Shared>, on: bool) {
-    let outs = sh.eng.lock().unwrap().set_lock(on);
+    let (outs, byp) = { let mut e = sh.eng.lock().unwrap(); let o = e.set_lock(on); (o, e.bypass()) };
+    sh.bypass.store(byp, Ordering::Relaxed);
     if !outs.is_empty() { let ev = to_events(sh, outs, None); if !ev.is_empty() { let _ = sh.out.lock().unwrap().emit(&ev); } }
     sh.hub.set_lock(on);
     eprintln!("Scroll Lock {}", if on { "ligado" } else { "desligado" });
@@ -193,7 +210,7 @@ fn handle_device(mut dev: Device, sh: Arc<Shared>) {
             let (t, c, v) = (ev.event_type(), ev.code(), ev.value());
             if t == EventType::SYNCHRONIZATION { continue; }
             if t == EventType::ABSOLUTE { abs.push(ev); continue; } // posição do tablet: passa direto para a cópia
-            let byp = sh.eng.lock().unwrap().bypass(); // Scroll Lock ligado (modo padrão): o XMBC não mexe em nada
+            let byp = sh.bypass.load(Ordering::Relaxed); // Scroll Lock ligado (modo padrão): o XMBC não mexe em nada
             let (c, ev) = if t == EventType::KEY && (c == KeyCode::BTN_LEFT.0 || c == KeyCode::BTN_RIGHT.0) {
                 let i = (c == KeyCode::BTN_RIGHT.0) as usize;
                 if v == 1 { sw[i] = !byp && sh.eng.lock().unwrap().profile().opts.swap_buttons; }
@@ -210,21 +227,23 @@ fn handle_device(mut dev: Device, sh: Arc<Shared>) {
             if t == EventType::KEY && v == 2 && from_code(KeyCode(c)).is_some() { continue; }
             if t == EventType::RELATIVE && (c == RelativeAxisCode::REL_WHEEL.0 || c == RelativeAxisCode::REL_HWHEEL.0) && v != 0 {
                 // "Inverter rolagem" vale também para a roda MAPEADA (medido no XMBC): com ele ligado, girar para cima aciona o mapeamento de WheelDown
-                let inv = { let e = sh.eng.lock().unwrap(); let s = &e.profile().scroll; if c == RelativeAxisCode::REL_WHEEL.0 { s.invert } else { s.invert_h } };
-                let b = match (c == RelativeAxisCode::REL_WHEEL.0, (v > 0) != inv) { (true, true) => Button::WheelUp, (true, false) => Button::WheelDown,
-                    (false, true) => Button::WheelRight, (false, false) => Button::WheelLeft };
-                let mut eng = sh.eng.lock().unwrap();
-                if eng.action_for(b) != Action::None { // roda mapeada: "ignorar rolagem repetida" descarta antes de qualquer efeito (camada, tecla...)
-                    let horiz = c == RelativeAxisCode::REL_HWHEEL.0;
-                    if let Some(ms) = eng.profile().opts.ignore_ms(horiz) {
-                        let (i, now) = (horiz as usize, now_ms());
-                        if now.saturating_sub(last_wheel[i]) < ms as u64 { wheel_mapped = true; continue; }
-                        last_wheel[i] = now;
+                let (press, release) = {
+                    let mut eng = sh.eng.lock().unwrap();
+                    let s = &eng.profile().scroll;
+                    let inv = if c == RelativeAxisCode::REL_WHEEL.0 { s.invert } else { s.invert_h };
+                    let b = match (c == RelativeAxisCode::REL_WHEEL.0, (v > 0) != inv) { (true, true) => Button::WheelUp, (true, false) => Button::WheelDown,
+                        (false, true) => Button::WheelRight, (false, false) => Button::WheelLeft };
+                    if eng.action_for(b) != Action::None { // roda mapeada: "ignorar rolagem repetida" descarta antes de qualquer efeito (camada, tecla...)
+                        let horiz = c == RelativeAxisCode::REL_HWHEEL.0;
+                        if let Some(ms) = eng.profile().opts.ignore_ms(horiz) {
+                            let (i, now) = (horiz as usize, now_ms());
+                            if now.saturating_sub(last_wheel[i]) < ms as u64 { wheel_mapped = true; continue; }
+                            last_wheel[i] = now;
+                        }
                     }
-                }
-                announce(&sh, &eng, b, true); announce(&sh, &eng, b, false); // a UI segura o brilho por um instante
-                let (press, release) = (eng.handle(b, true), eng.handle(b, false)); // roda não tem "soltar"
-                drop(eng);
+                    announce(&sh, &eng, b, true); announce(&sh, &eng, b, false); // a UI segura o brilho por um instante
+                    (eng.handle(b, true), eng.handle(b, false)) // roda não tem "soltar"
+                };
                 // roda com "bloquear" desligado: o giro original passa uma vez só (o Pass do soltar sai)
                 let release: Vec<Out> = release.into_iter().filter(|x| *x != Out::Pass).collect();
                 if press != [Out::Pass] { wheel_mapped = true; o.extend(to_events(&sh, [press, release].concat(), Some(ev))); continue; }
@@ -232,9 +251,8 @@ fn handle_device(mut dev: Device, sh: Arc<Shared>) {
             // eventos hi-res duplicam o wheel; somem junto com o mapeado
             if wheel_mapped && t == EventType::RELATIVE && (c == 11 || c == 12) { continue; }
             if t == EventType::RELATIVE && (c == RelativeAxisCode::REL_X.0 || c == RelativeAxisCode::REL_Y.0) {
-                let outs = sh.eng.lock().unwrap().moved(if c == RelativeAxisCode::REL_X.0 { v } else { 0 }, if c == RelativeAxisCode::REL_Y.0 { v } else { 0 }); // "mover" do chord/held
+                let (outs, f) = { let mut e = sh.eng.lock().unwrap(); (e.moved(if c == RelativeAxisCode::REL_X.0 { v } else { 0 }, if c == RelativeAxisCode::REL_Y.0 { v } else { 0 }), e.speed()) }; // "mover" do chord/held + velocidade
                 if !outs.is_empty() { o.extend(to_events(&sh, outs, None)); }
-                let f = sh.eng.lock().unwrap().speed();
                 if f != 1.0 {
                     let i = (c == RelativeAxisCode::REL_Y.0) as usize;
                     let x = v as f32 * f + acc[i];
@@ -268,7 +286,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut rels = AttributeSet::<RelativeAxisCode>::new();
     [0, 1, 6, 8, 11, 12].iter().for_each(|c| rels.insert(RelativeAxisCode(*c)));
     let out = VirtualDevice::builder()?.name("exoinput virtual mouse").with_keys(&keys)?.with_relative_axes(&rels)?.build()?;
-    let sh = Arc::new(Shared { eng: Mutex::new(Engine::new(cfg)), out: Mutex::new(out), repeat: Mutex::new(None), hub: hub::Hub::start() });
+    let sh = Arc::new(Shared { eng: Mutex::new(Engine::new(cfg)), out: Mutex::new(out), repeat: Mutex::new(None), bypass: AtomicBool::new(false), hub: hub::Hub::start() });
 
     let s2 = sh.clone();
     let by = sh.eng.lock().unwrap().cfg.profile_by;
@@ -281,7 +299,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if mtime() != seen {
                 seen = mtime();
                 match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|s| Config::from_toml(&s).map_err(|e| e.to_string())) {
-                    Ok(c) => { s2.eng.lock().unwrap().set_config(c); eprintln!("config recarregada"); s2.hub.send(&Live::Reload(true)); }
+                    Ok(c) => { let byp = { let mut e = s2.eng.lock().unwrap(); e.set_config(c); e.bypass() }; s2.bypass.store(byp, Ordering::Relaxed); eprintln!("config recarregada"); s2.hub.send(&Live::Reload(true)); }
                     Err(e) => { eprintln!("config NÃO recarregada (continua a anterior): {e}"); s2.hub.send(&Live::Reload(false)); }
                 }
             }

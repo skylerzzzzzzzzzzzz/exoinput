@@ -16,7 +16,7 @@ use exoinput_core::look::Appearance;
 enum Target { Main, ChordDefault, ChordMap(Button), HeldNormal, HeldStep(usize) }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Field { Value(Target), Name, Matcher(MatcherField), Seed, ScrollLines, OptSpeed, OptIgnV, OptIgnH, OptRun, File(bool),
+enum Field { Value(Target), Name, Matcher(MatcherField), Seed, ScrollLines, OptSpeed, OptIgnV, OptIgnH, OptRun, OptDebounce, File(bool),
     ChordUnblock, ChordMovePx, HeldAbortPx, HeldStepMs(usize) }
 
 pub struct App {
@@ -130,6 +130,7 @@ impl App {
             Field::OptIgnV => if let Some(n) = self.parse_num(&s) { self.prof().opts.ignore_v_ms = Some(n); },
             Field::OptIgnH => if let Some(n) = self.parse_num(&s) { self.prof().opts.ignore_h_ms = Some(n); },
             Field::OptRun => self.prof().opts.run_command = Some(s).filter(|c| !c.is_empty()),
+            Field::OptDebounce => if let Some(n) = self.parse_num(&s) { self.prof().opts.debounce_ms = Some(n); },
             Field::File(export) => {
                 let p = expand_home(&s);
                 let l = self.ui.lang;
@@ -156,7 +157,7 @@ impl App {
         let cur = match f { MatcherField::Process => m.process, MatcherField::Title => m.title, MatcherField::Class => m.class };
         self.edit = Some((Field::Matcher(f), cur.unwrap_or_default()));
     }
-    fn pane_rows(&self) -> usize { if self.layer == 5 { 3 } else { 5 } }
+    fn pane_rows(&self) -> usize { if self.layer == 5 { 3 } else { 6 } }
     fn pane_enter(&mut self) {
         match (self.layer, self.row) {
             (5, 0) => { let p = self.prof(); p.scroll.invert = !p.scroll.invert; }
@@ -166,7 +167,8 @@ impl App {
             (6, 1) => if let Some(v) = self.prof().opts.ignore_v_ms { self.edit = Some((Field::OptIgnV, v.to_string())); },
             (6, 2) => if let Some(v) = self.prof().opts.ignore_h_ms { self.edit = Some((Field::OptIgnH, v.to_string())); },
             (6, 3) => { let p = self.prof(); p.opts.swap_buttons = !p.opts.swap_buttons; }
-            (6, _) => if let Some(c) = self.prof().opts.run_command.clone() { self.edit = Some((Field::OptRun, c)); },
+            (6, 4) => if let Some(c) = self.prof().opts.run_command.clone() { self.edit = Some((Field::OptRun, c)); },
+            (6, _) => if let Some(v) = self.prof().opts.debounce_ms { self.edit = Some((Field::OptDebounce, v.to_string())); },
             _ => {}
         }
     }
@@ -178,7 +180,8 @@ impl App {
             (6, 1) => { let p = self.prof(); p.opts.ignore_v_ms = if p.opts.ignore_v_ms.is_some() { None } else { Some(200) }; }
             (6, 2) => { let p = self.prof(); p.opts.ignore_h_ms = if p.opts.ignore_h_ms.is_some() { None } else { Some(400) }; }
             (6, 3) => { let p = self.prof(); p.opts.swap_buttons = !p.opts.swap_buttons; }
-            (6, _) => { let p = self.prof(); p.opts.run_command = if p.opts.run_command.is_some() { None } else { Some(String::new()) }; }
+            (6, 4) => { let p = self.prof(); p.opts.run_command = if p.opts.run_command.is_some() { None } else { Some(String::new()) }; }
+            (6, _) => { let p = self.prof(); p.opts.debounce_ms = if p.opts.debounce_ms.is_some() { None } else { Some(50) }; }
             _ => {}
         }
     }
@@ -516,6 +519,7 @@ fn draw(f: &mut Frame, app: &mut App) {
             rows.push(Row::new([Cell::from(l.t("Ignorar rolagem horizontal repetida (ms)", "Ignore repeated horizontal scroll (ms)")), Cell::from(p.opts.ignore_h_ms.map_or(off.to_string(), |v| v.to_string())).style(bold)]).style(row_style(2)));
             rows.push(Row::new([Cell::from(l.t("Trocar botões primário e secundário", "Switch primary and secondary mouse buttons")), Cell::from(if p.opts.swap_buttons { l.t("Trocados", "Switched") } else { l.t("Padrão", "Default") }).style(bold)]).style(row_style(3)));
             rows.push(Row::new([Cell::from(l.t("Executar comando ao ativar o perfil", "Run command when profile is activated")), Cell::from(p.opts.run_command.as_ref().map_or(off.to_string(), |c| format!("\"{c}\""))).style(bold)]).style(row_style(4)));
+            rows.push(Row::new([Cell::from(l.t("Ignorar cliques repetidos (ms)", "Ignore repeated button clicks (ms)")), Cell::from(p.opts.debounce_ms.map_or(off.to_string(), |v| v.to_string())).style(bold)]).style(row_style(5)));
         }
         let head = Row::new([l.t("Opção", "Option"), l.t("Valor", "Value")]).style(st.key);
         let ptitle = if layer == 5 { l.t("Rolagem", "Scrolling") } else { l.t("Opções", "Options") };
@@ -907,10 +911,11 @@ mod tests {
         a.key(KeyCode::Down); a.key(KeyCode::Char(' ')); a.key(KeyCode::Enter); // run_command
         for c in "echo oi".chars() { a.key(KeyCode::Char(c)); }
         a.key(KeyCode::Enter);
-        assert_eq!((a.cfg.default.opts.ignore_v_ms, a.cfg.default.opts.ignore_h_ms, a.cfg.default.opts.swap_buttons, a.cfg.default.opts.run_command.as_deref()),
-            (Some(200), Some(400), true, Some("echo oi")));
+        a.key(KeyCode::Down); a.key(KeyCode::Char(' ')); // debounce = 50
+        assert_eq!((a.cfg.default.opts.ignore_v_ms, a.cfg.default.opts.ignore_h_ms, a.cfg.default.opts.swap_buttons, a.cfg.default.opts.run_command.as_deref(), a.cfg.default.opts.debounce_ms),
+            (Some(200), Some(400), true, Some("echo oi"), Some(50)));
         let t = text(&screen(&mut a, 110, 26));
-        assert!(t.contains("Opções") && t.contains("Sobrescrever velocidade do mouse"));
+        assert!(t.contains("Opções") && t.contains("Sobrescrever velocidade do mouse") && t.contains("Ignorar cliques repetidos"));
         a.key(KeyCode::Char('w'));
         assert!(!a.err, "{}", a.msg);
         let c = Config::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();

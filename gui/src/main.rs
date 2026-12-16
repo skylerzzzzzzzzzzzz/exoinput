@@ -148,6 +148,28 @@ fn apply_font(ctx: &egui::Context, family: &str, size: f32, m3: bool) {
 }
 
 /// Texto secundário: mesmo tamanho do resto, só mais apagado.
+/// Chave liga/desliga para os temas sem Material 3 (o M3 usa `m3::switch`): trilho arredondado, bolinha que desliza, cor de seleção do tema.
+fn toggle(ui: &mut egui::Ui, on: &mut bool) -> egui::Response {
+    let (rect, mut resp) = ui.allocate_exact_size(egui::vec2(38.0, 20.0), egui::Sense::click());
+    if resp.clicked() { *on = !*on; resp.mark_changed(); }
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), *on, ""));
+    let t = ui.ctx().animate_bool_with_time(resp.id, *on, 0.12);
+    let v = ui.style().interact_selectable(&resp, *on);
+    let off = ui.visuals().widgets.inactive.bg_fill;
+    let (r, x) = (rect.height() / 2.0, egui::lerp(rect.left() + rect.height() / 2.0..=rect.right() - rect.height() / 2.0, t));
+    ui.painter().rect(rect, r, off.lerp_to_gamma(ui.visuals().selection.bg_fill, t), egui::Stroke::new(1.0, v.bg_stroke.color), egui::StrokeKind::Inside);
+    ui.painter().circle_filled(egui::pos2(x, rect.center().y), r - 3.0, if *on { ui.visuals().selection.stroke.color } else { ui.visuals().text_color() });
+    resp
+}
+
+/// Linha "chave + rótulo": switch do M3 no tema Material 3, chave simples nos outros (nunca checkbox: é um liga/desliga).
+fn switch_row(ui: &mut egui::Ui, m3: &Option<Roles>, on: &mut bool, label: &str) {
+    ui.horizontal(|ui| {
+        match m3 { Some(r) => { m3::switch(ui, r, on, false); } None => { toggle(ui, on); } }
+        ui.label(label);
+    });
+}
+
 fn note(ui: &mut egui::Ui, s: impl Into<String>) { ui.add(egui::Label::new(egui::RichText::new(s).weak()).wrap()); }
 
 fn pick<T: PartialEq + Copy + Debug>(ui: &mut egui::Ui, id: impl std::hash::Hash + Debug, cur: &mut T, list: &[T]) {
@@ -355,6 +377,13 @@ impl App {
                     for w in &self.ap.warnings { ui.colored_label(ui.visuals().error_fg_color, format!("⚠ {w}")); }
                     note(ui, l.t("Temas só mudam cores e fonte. O layout muda só no theme.toml.", "Themes only change colors and font. Layout changes only in theme.toml."));
                 });
+                Self::card(ui, l.t("Subtema da TUI", "TUI subtheme"), |ui| {
+                    let label = format!("{}: {}", l.t("Subtema da TUI", "TUI subtheme"), if self.ui.tui_theme { l.t("ligado (usa as cores do tema)", "on (uses the theme colors)") } else { l.t("desligado (cores do terminal)", "off (terminal colors)") });
+                    switch_row(ui, &m3, &mut self.ui.tui_theme, &label);
+                    note(ui, l.t("Ligado: cores do tema escolhido acima. Desligado: cores do seu terminal. A fonte é sempre a do terminal (sem Roboto nem ícones lá).", "On: colors of the theme chosen above. Off: your terminal's colors. The font is always the terminal's (no Roboto or icons there)."));
+                    tui_preview(ui, self.ui.tui_theme.then_some(self.ap.roles.as_ref()).flatten(), &self.ap.look.tui.border, l);
+                    note(ui, l.t("Borda e largura da sidebar da TUI: [tui] no theme.toml", "TUI border and sidebar width: [tui] in theme.toml"));
+                });
                 Self::card(ui, l.t("Escala da interface", "Interface scale"), |ui| {
                     ui.horizontal(|ui| {
                         let mut s = self.scale_buf;
@@ -371,10 +400,7 @@ impl App {
                 });
                 Self::card(ui, l.t("Teclas simuladas", "Simulated keys"), |ui| {
                     let mut block = !self.cfg.pass_original;
-                    match &m3 {
-                        Some(r) => { ui.horizontal(|ui| { m3::switch(ui, r, &mut block, false); ui.label(l.t("Bloquear o botão original (Block original mouse input)", "Block original mouse input")); }); }
-                        None => { ui.checkbox(&mut block, l.t("Bloquear o botão original (Block original mouse input)", "Block original mouse input")); }
-                    }
+                    switch_row(ui, &m3, &mut block, l.t("Bloquear o botão original (Block original mouse input)", "Block original mouse input"));
                     self.cfg.pass_original = !block;
                     note(ui, l.t("Ligado (padrão do XMBC): Left mapeado para C dispara só o C. Desligado: dispara o Left e o C, em todos os mapeamentos. Vale depois de Aplicar. Cada mapeamento também tem a sua caixa.", "On (XMBC default): Left mapped to C fires only C. Off: fires Left and C, for every mapping. Takes effect after Apply. Each mapping also has its own box."));
                 });
@@ -383,15 +409,6 @@ impl App {
                         ui.radio_value(&mut self.cfg.scroll_lock, m, l.t(pt, en));
                     }
                     note(ui, l.t("A tecla Scroll Lock liga e desliga. Vale depois de Aplicar. Ao ligar, o daemon solta o que estiver preso (botão, tecla segurada).", "The Scroll Lock key toggles it. Takes effect after Apply. When it turns on, the daemon releases anything held (button, held key)."));
-                });
-                Self::card(ui, l.t("Subtema da TUI", "TUI subtheme"), |ui| {
-                    match &m3 {
-                        Some(r) => { ui.horizontal(|ui| { m3::switch(ui, r, &mut self.ui.tui_theme, false); ui.label(l.t("A TUI usa as cores do tema", "The TUI uses the theme colors")); }); }
-                        None => { ui.checkbox(&mut self.ui.tui_theme, l.t("A TUI usa as cores do tema", "The TUI uses the theme colors")); }
-                    }
-                    note(ui, l.t("Ligado: cores do tema escolhido acima. Desligado: cores do seu terminal. A fonte é sempre a do terminal (sem Roboto nem ícones lá).", "On: colors of the theme chosen above. Off: your terminal's colors. The font is always the terminal's (no Roboto or icons there)."));
-                    tui_preview(ui, self.ui.tui_theme.then_some(self.ap.roles.as_ref()).flatten(), &self.ap.look.tui.border, l);
-                    note(ui, l.t("Borda e largura da sidebar da TUI: [tui] no theme.toml", "TUI border and sidebar width: [tui] in theme.toml"));
                 });
                 Self::card(ui, l.t("Arquivo de customização", "Customization file"), |ui| {
                     let path = look::path().map_or("~/.config/exoinput/theme.toml".into(), |p| p.display().to_string());

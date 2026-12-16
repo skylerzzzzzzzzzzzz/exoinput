@@ -136,6 +136,25 @@ mod tests {
     }
     fn contrast(a: Color32, b: Color32) -> f32 { let (x, y) = (lum(a), lum(b)); (x.max(y) + 0.05) / (x.min(y) + 0.05) }
 
+    /// Confere as somas de verificação das tabelas de cada fonte embutida. Uma cópia que perdeu 1 byte tinha a tabela CFF ilegível:
+    /// os ícones saíam EM BRANCO (sem nem o quadradinho) e nenhum teste percebia.
+    #[test]
+    fn embedded_fonts_are_not_corrupted() {
+        fn sum(d: &[u8]) -> u32 { d.chunks(4).fold(0u32, |a, c| { let mut b = [0u8; 4]; b[..c.len()].copy_from_slice(c); a.wrapping_add(u32::from_be_bytes(b)) }) }
+        for (name, f) in [("icons", &include_bytes!("../assets/MaterialIconsRound-Regular.otf")[..]), ("roboto", &include_bytes!("../assets/Roboto-Regular.ttf")[..]), ("roboto-medium", &include_bytes!("../assets/Roboto-Medium.ttf")[..])] {
+            let n = u16::from_be_bytes([f[4], f[5]]) as usize;
+            assert!(n > 4 && n < 64, "{name}: tabela de diretório absurda");
+            for i in 0..n {
+                let e = &f[12 + 16 * i..28 + 16 * i];
+                let (tag, want, off, len) = (&e[..4], u32::from_be_bytes(e[4..8].try_into().unwrap()), u32::from_be_bytes(e[8..12].try_into().unwrap()) as usize, u32::from_be_bytes(e[12..16].try_into().unwrap()) as usize);
+                assert!(off + len <= f.len(), "{name}: tabela {} passa do fim do arquivo", String::from_utf8_lossy(tag));
+                let mut t = f[off..off + len].to_vec();
+                if tag == b"head" { t[8..12].fill(0); } // a soma da `head` é feita com o ajuste zerado
+                assert_eq!(sum(&t), want, "{name}: tabela {} corrompida", String::from_utf8_lossy(tag));
+            }
+        }
+    }
+
     #[test]
     fn icon_codepoints_match_the_material_table() {
         let table = include_str!("../assets/MaterialIcons-Regular.codepoints");

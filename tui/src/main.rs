@@ -98,12 +98,12 @@ impl App {
             }
             return false;
         }
+        if k == KeyCode::Char('u') { self.ui.tui_theme = !self.ui.tui_theme; self.save_ui(); return false; } // subtema da TUI liga/desliga, em qualquer tela
         if k == KeyCode::Char('i') { self.ui.lang = self.ui.lang.other(); self.save_ui(); return false; } // idioma, em qualquer tela
         if self.settings {
             match k {
                 KeyCode::Char('t') => { self.ui.theme = match self.ui.theme { theme::ThemeKind::Default => theme::ThemeKind::Material3, theme::ThemeKind::Material3 => theme::ThemeKind::Matugen, theme::ThemeKind::Matugen => theme::ThemeKind::Gtk, theme::ThemeKind::Gtk => theme::ThemeKind::Qt, theme::ThemeKind::Qt => theme::ThemeKind::Default }; self.save_ui() }
                 KeyCode::Char('d') | KeyCode::Char('m') => self.flip_dark(),
-                KeyCode::Char('u') => { self.ui.tui_theme = !self.ui.tui_theme; self.save_ui(); } // subtema da TUI: liga/desliga
                 KeyCode::Char('e') => self.edit = Some((Field::Seed, self.ui.seed.clone())),
                 KeyCode::Esc | KeyCode::Char('s') => self.settings = false,
                 KeyCode::Char('q') => return true,
@@ -162,7 +162,7 @@ fn draw(f: &mut Frame, app: &mut App) {
     let help = match (&app.edit, &app.picker, app.settings) {
         (Some((fl, b)), _, _) => format!("{} {fl:?}: {b}_  {}", l.t("editando", "editing"), l.t("(Enter ok, Esc cancela)", "(Enter ok, Esc cancels)")),
         (_, Some(_), _) => l.t("↑↓ escolher  Enter usa  m/Esc digitar manualmente", "↑↓ choose  Enter uses  m/Esc type it manually").into(),
-        (_, _, true) => format!("{}  {}", l.t("t tema  u subtema da TUI liga/desliga  m claro/escuro  e seed  i idioma  s/Esc volta  q sair", "t theme  u TUI subtheme on/off  m light/dark  e seed  i language  s/Esc back  q quit"), app.msg),
+        (_, _, true) => format!("{}  {}", l.t("t tema  u subtema da TUI  m claro/escuro  e seed  i idioma  s/Esc volta  q sair", "t theme  u TUI subtheme  m light/dark  e seed  i language  s/Esc back  q quit"), app.msg),
         _ => format!("{}  {}", l.t("←→ perfil  espaço liga/desliga  1-5 camada  ↑↓ botão  c tipo  v param  Enter texto  a/d/y perfil  [ ] ordem  p/t/l matcher  w salvar  s config  m claro/escuro  i idioma  q sair",
             "←→ profile  space on/off  1-5 layer  ↑↓ button  c type  v param  Enter text  a/d/y profile  [ ] order  p/t/l matcher  w save  s settings  m light/dark  i language  q quit"), app.msg),
     };
@@ -174,7 +174,7 @@ fn draw(f: &mut Frame, app: &mut App) {
     f.render_widget(Paragraph::new(help).style(hs).wrap(Wrap { trim: true }).block(bordered(live)), foot);
     if app.settings {
         let u = &app.ui;
-        let mut txt = format!("{}: {:?}\n{}: {}\nseed: {}\n{}: {}\n{}", l.t("tema", "theme"), u.theme, l.t("escuro", "dark"), app.ap.dark, u.seed,
+        let mut txt = format!("{}  [u]  {}\n\n{}: {:?}\n{}: {}\nseed: {}\n{}: {}\n{}", l.t("subtema da TUI", "TUI subtheme"), switch_text(u.tui_theme, l), l.t("tema", "theme"), u.theme, l.t("escuro", "dark"), app.ap.dark, u.seed,
             l.t("idioma", "language"), if l == Lang::Pt { "PT" } else { "EN" },
             l.t("(aproximação HSL do Material 3, não o HCT completo; use matugen para o real)", "(HSL approximation of Material 3, not the full HCT; use matugen for the real one)"));
         if let Some(o) = app.ap.sys_origin().filter(|_| u.theme.is_system()) { txt += &format!("\n{}: {o}", l.t("cores de", "colors from")); }
@@ -221,6 +221,11 @@ fn draw(f: &mut Frame, app: &mut App) {
     }).collect();
     let head = Row::new([l.t("Botão", "Button"), l.t("Ação", "Action")]).style(st.dim);
     f.render_widget(Table::new(rows, [Constraint::Length(12), Constraint::Min(20)]).header(head).block(bordered(l.t("Botões", "Buttons").into())), table);
+}
+
+/// Chave liga/desliga em texto: `◖━━●◗ ligado` / `◖●━━◗ desligado` (mesma ideia do switch da GUI).
+fn switch_text(on: bool, l: Lang) -> String {
+    if on { format!("◖━━●◗ {}", l.t("LIGADO", "ON")) } else { format!("◖●━━◗ {}", l.t("DESLIGADO", "OFF")) }
 }
 
 fn main() -> std::io::Result<()> {

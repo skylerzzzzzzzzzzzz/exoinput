@@ -9,7 +9,7 @@ use exoinput_core::edit::{self, MatcherField, BTNS, MEDIA, TIMINGS, WINOPS};
 use exoinput_core::keyseq;
 use exoinput_core::live::{Client, Live, Pulses};
 use exoinput_core::look::{self, Appearance};
-use exoinput_core::theme::{parse_hex, Lang, Roles, ThemeKind, UiConfig};
+use exoinput_core::theme::{parse_hex, GtkSource, Lang, QtSource, Roles, ThemeKind, UiConfig};
 use exoinput_core::*;
 
 mod m3;
@@ -42,17 +42,17 @@ fn visuals(r: &Roles, dark: bool, radius: u8, opacity: f32, neutral: bool) -> eg
     let rad = egui::CornerRadius::same(if neutral { radius.min(8) } else { radius }); // GTK/Qt: botões menos redondos que o M3
 
     let w = &mut v.widgets;
-    w.noninteractive.bg_stroke.color = outline;
+    w.noninteractive.bg_stroke.color = if neutral { outline } else { c32(r.outline_variant) }; // M3: linhas/cartões com contorno suave
     w.noninteractive.fg_stroke.color = on_surface;
     for s in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] { s.corner_radius = rad; }
     // contorno fino: sem ele a caixa desligada de um checkbox some no fundo (visto no tema Qt claro)
     for s in [&mut w.inactive, &mut w.hovered] { s.bg_stroke = egui::Stroke::new(1.0, outline); }
     w.noninteractive.corner_radius = rad;
-    // Botões "tonais" do M3: fundo = surface_container misturado com primary, texto on_surface.
+    // Botões "tonais" do M3 = secondary-container (texto on_secondary_container) com camada de estado; nos GTK/Qt ficam em cinza do sistema.
     // O egui usa fg_stroke de `inactive` também para texto solto (abas, menus, checkbox), então tem de contrastar com a superfície.
-    let tonal = |t: f32| c32(r.surface_container).lerp_to_gamma(if neutral { on_surface } else { primary }, if neutral { t * 0.45 } else { t });
+    let tonal = |t: f32| if neutral { c32(r.surface_container).lerp_to_gamma(on_surface, t) } else { c32(r.secondary_container).lerp_to_gamma(c32(r.on_secondary_container), t) };
     for (s, t) in [(&mut w.inactive, 0.2), (&mut w.hovered, 0.28), (&mut w.active, 0.36), (&mut w.open, 0.2)] {
-        s.weak_bg_fill = tonal(t); s.bg_fill = s.weak_bg_fill; s.fg_stroke.color = on_surface;
+        s.weak_bg_fill = tonal(if neutral { t * 0.45 } else { t - 0.2 }); s.bg_fill = s.weak_bg_fill; s.fg_stroke.color = on_surface;
     }
     v
 }
@@ -248,8 +248,10 @@ impl App {
         let mut kinds = vec![Action::None];
         loop { let k = edit::next_kind(kinds.last().unwrap()); if k == Action::None { break; } kinds.push(k); }
         ctx.options_mut(|o| o.zoom_with_keyboard = false); // o zoom é o da tela de configurações, que persiste
+        let s0 = ui.scale();
+        if (s0 - 1.0).abs() > 1e-4 { ctx.set_zoom_factor(s0); }
         let wake = ctx.clone();
-        Self { cfg, path, seed_buf: ui.seed.clone(), ui, ap: Appearance::new(), font_key: None, settings: false, lock_on: false, applying: None, scale_buf: 1.0, applied_scale: 1.0, err: false, sel: 0, layer: 0, file: Option::None, picker: Option::None,
+        Self { cfg, path, seed_buf: ui.seed.clone(), ui, ap: Appearance::new(), font_key: None, settings: false, lock_on: false, applying: None, scale_buf: s0, applied_scale: s0, err: false, sel: 0, layer: 0, file: Option::None, picker: Option::None,
             apps: vec![], kinds, msg: String::new(), live: Client::start(move || wake.request_repaint()), pulses: Pulses::default(), live_profile: String::new() }
     }
 
@@ -265,9 +267,11 @@ impl App {
         let key = (fam, size.to_bits(), self.ui.theme.is_m3());
         if self.font_key.as_ref() != Some(&key) { apply_font(ctx, &key.0, size, key.2); self.font_key = Some(key); }
         let dark = self.ap.dark;
+        // cantos: theme.toml, exceto nos temas do sistema onde vale o raio do tema (Adwaita 6, GTK instalado = border-radius; Qt/KDE = None)
+        let rad = if self.ui.theme.is_system() { self.ap.radius().unwrap_or(l.window.radius) } else { l.window.radius };
         let v = match &self.ap.roles {
-            Some(r) => visuals(r, dark, l.window.radius, l.window.opacity, self.ui.theme.is_system()),
-            None => plain_visuals(dark, l.window.radius, l.window.opacity),
+            Some(r) => visuals(r, dark, rad, l.window.opacity, self.ui.theme.is_system()),
+            None => plain_visuals(dark, rad, l.window.opacity),
         };
         let theme = if dark { egui::Theme::Dark } else { egui::Theme::Light };
         ctx.set_theme(theme);
@@ -347,7 +351,6 @@ impl App {
         }));
         egui::CentralPanel::default().frame(egui::Frame::central_panel(ui.style()).inner_margin(egui::Margin::symmetric(24, 16))).show(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-                ui.set_max_width(760.0);
                 Self::card(ui, l.t("Aparência", "Appearance"), |ui| {
                     ui.horizontal_wrapped(|ui| {
                         for (k, n) in [(ThemeKind::Default, "Default"), (ThemeKind::Material3, "Material 3"), (ThemeKind::Matugen, "Matugen (wallpaper)"), (ThemeKind::Gtk, "GTK"), (ThemeKind::Qt, "Qt / KDE")] {
@@ -355,9 +358,27 @@ impl App {
                             if r.clicked() { self.ui.theme = k; }
                         }
                     });
+                    if self.ui.theme == ThemeKind::Gtk {
+                        // um ou outro: Adwaita (padrão do GNOME, fonte Adwaita Sans) ou o tema GTK instalado
+                        ui.horizontal_wrapped(|ui| {
+                            for (v, n) in [(GtkSource::Adwaita, l.t("Adwaita", "Adwaita")), (GtkSource::Installed, l.t("GTK instalado", "Installed GTK"))] {
+                                let r = match &m3 { Some(r) => m3::chip(ui, r, self.ui.gtk_source == v, n), None => ui.selectable_label(self.ui.gtk_source == v, n) };
+                                if r.clicked() { self.ui.gtk_source = v; }
+                            }
+                        });
+                    }
+                    if self.ui.theme == ThemeKind::Qt {
+                        // um ou outro: paleta do qt6ct/qt5ct (Qt instalado) ou o tema aplicado no KDE (kdeglobals)
+                        ui.horizontal_wrapped(|ui| {
+                            for (v, n) in [(QtSource::Installed, l.t("Qt instalado", "Installed Qt")), (QtSource::Kde, l.t("KDE aplicado", "Applied KDE"))] {
+                                let r = match &m3 { Some(r) => m3::chip(ui, r, self.ui.qt_source == v, n), None => ui.selectable_label(self.ui.qt_source == v, n) };
+                                if r.clicked() { self.ui.qt_source = v; }
+                            }
+                        });
+                    }
                     if self.ui.theme.is_system() {
                         note(ui, format!("{}: {}", l.t("cores, fonte e claro/escuro vêm do sistema", "colors, font and light/dark come from the system"), self.ap.sys_origin().unwrap_or("…")));
-                    } else { ui.checkbox(&mut self.ui.dark, l.t("Escuro", "Dark")); }
+                    } else { switch_row(ui, &m3, &mut self.ui.dark, l.t("Escuro", "Dark")); }
                     if self.ui.theme.is_m3() { note(ui, l.t("Material 3: fonte Roboto, ícones e componentes do M3 (só neste tema).", "Material 3: Roboto font, icons and M3 components (this theme only).")); }
                     if self.ui.theme == ThemeKind::Matugen {
                         match self.ap.source() {
@@ -437,8 +458,9 @@ impl App {
             .map(|(i, p)| (p.name.clone(), edit::matcher_summary(&p.matcher, i == 0, l), p.disabled)).collect();
         egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(ui.available_height() - if m3.is_some() { 110.0 } else { 70.0 }).show(ui, |ui| {
             for (i, (name, sub, off)) in rows.iter().enumerate() {
-                // linha inteira clicável, com o selecionado em destaque tonal (o mesmo no M3, GTK, Qt e Default)
-                let fill = if self.sel == i { ui.visuals().widgets.hovered.weak_bg_fill } else { Color32::TRANSPARENT };
+                // linha inteira clicável, com o selecionado em destaque tonal (M3 = secondary-container; os outros = cinza do tema)
+                let sel_fill = match &m3 { Some(r) => c32(r.secondary_container), None => ui.visuals().widgets.hovered.weak_bg_fill };
+                let fill = if self.sel == i { sel_fill } else { Color32::TRANSPARENT };
                 let mut sw = false;
                 let row = egui::Frame::new().fill(fill).corner_radius(10).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -580,7 +602,16 @@ impl eframe::App for App {
         if self.ap.update(&self.ui) { self.apply_look(ctx); }
         // enquanto algo brilha, ~60 quadros/s; parado, só acorda para olhar se o theme.toml mudou
         ctx.request_repaint_after(Duration::from_millis(if self.pulses.active(Instant::now()) { 16 } else { 500 }));
-        if (self.ui.scale() - self.applied_scale).abs() > 1e-4 { ctx.set_zoom_factor(self.ui.scale()); self.applied_scale = self.ui.scale(); self.scale_buf = self.applied_scale; }
+        if (self.ui.scale() - self.applied_scale).abs() > 1e-4 {
+            let s = self.ui.scale();
+            let cur = ctx.content_rect().size(); // em pontos egui (zoom antigo)
+            ctx.set_zoom_factor(s);
+            // a janela encolhe/cresce com o zoom: pontos nativos = pontos egui × zoom, limitado ao monitor
+            let mut sz = cur * s;
+            if let Some(m) = ctx.input(|i| i.viewport().monitor_size) { sz = egui::vec2(sz.x.min(m.x), sz.y.min(m.y)); }
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(sz));
+            self.applied_scale = s; self.scale_buf = s;
+        }
         if self.settings { self.settings_page(ui); return; }
         let l = self.ui.lang;
         let (m3, sys) = (self.m3(), self.ui.theme.is_system());
@@ -687,7 +718,8 @@ fn main() -> eframe::Result {
     // app_id fixo: é por ele que as regras de blur do compositor (docs/look.md) reconhecem a janela
     // transparente só se o theme.toml pedir (opacity < 1; mudar isso exige reiniciar): janela opaca é mais barata e não depende do compositor
     let transparent = look::path().map_or(false, |p| look::load_from(&p).look.window.opacity < 1.0);
-    let vp = egui::ViewportBuilder::default().with_inner_size([1040.0, 660.0]).with_app_id("exoinput").with_transparent(transparent);
+    let s0 = UiConfig::load().scale(); // a janela nasce do tamanho do zoom salvo (App::new aplica o zoom)
+    let vp = egui::ViewportBuilder::default().with_inner_size([1040.0 * s0, 660.0 * s0]).with_app_id("exoinput").with_transparent(transparent);
     eframe::run_native("ExoInput", eframe::NativeOptions { viewport: vp, multisampling: 4, ..Default::default() }, Box::new(|cc| Ok(Box::new(App::new(cfg, path, &cc.egui_ctx)))))
 }
 

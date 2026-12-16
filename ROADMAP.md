@@ -7,7 +7,7 @@ O que está feito, parcial ou pendente item a item fica em [`PROGRESS.md`](PROGR
 - **Cores**: troca claro/escuro na barra do topo; cores do wallpaper pelo **matugen**; `theme.toml` no estilo do Alacritty (`import`, recarrega ao salvar) para cores, fonte, opacidade e tamanho da sidebar.
 - **Sidebar de perfis** mais larga e completa (ativar/desativar, copiar, mover, perfil ativo agora).
 - **TUI com o mesmo layout da GUI**, também configurável pelo `theme.toml`.
-- **Material 3 de verdade** (Roboto, ícones, componentes) só no tema M3, e temas **GTK** e **Qt** que seguem o sistema. Feito; detalhes e limites em `PROGRESS.md`.
+- **Material 3 de verdade** (Roboto, ícones, componentes M3 com containers tonais, FAB, switch com ✓; Matugen derivado do M3 e com o wallpaper do Plasma), **GTK** com escolha Adwaita / instalado e **Qt/KDE** com Qt instalado / KDE aplicado, e a **TUI no visual do btop++**. Feito; detalhes e limites em `PROGRESS.md`.
 - **Transparência** (feita) e **blur** (documentado em `docs/look.md`; o app só pede transparência e o compositor borra; ainda não testado). Detalhes e o que está testado: `PROGRESS.md`.
 
 - **Telas do XMBC**: abas **Scrolling** e **Options**, menu **⋮** na sidebar (copiar, excluir, ordem, salvar/carregar perfil em arquivo), nome da camada e painel de informações do perfil. Feito na GUI; TUI ainda não. Detalhes e o que não foi medido: `PROGRESS.md`.

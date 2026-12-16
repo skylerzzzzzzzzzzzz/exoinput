@@ -4,7 +4,7 @@
 //! - Recarrega sozinho quando qualquer arquivo muda. Chave desconhecida ou cor inválida vira aviso, não quebra a UI.
 //! - Cores do wallpaper: `ThemeKind::Matugen` roda o `matugen` (em segundo plano) e usa o resultado como base dos papéis M3.
 use crate::system::{self, Sys};
-use crate::theme::{parse_hex, roles, Rgb, Roles, ThemeKind, UiConfig};
+use crate::theme::{parse_hex, roles, GtkSource, QtSource, Rgb, Roles, ThemeKind, UiConfig};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -153,9 +153,16 @@ impl Palette {
     pub fn roles(&self, dark: bool) -> Option<Roles> {
         let m = if dark { &self.dark } else { &self.light };
         let g = |k: &str| m.get(k).copied();
-        Some(Roles { primary: g("primary")?, on_primary: g("on_primary")?, surface: g("surface")?, on_surface: g("on_surface")?,
-            surface_container: g("surface_container")?, outline: g("outline")?, error: g("error")?,
-            on_surface_variant: g("on_surface_variant")?, highlight: g("tertiary")? })
+        let (primary, surface, on_surface, surface_container, outline, on_surface_variant) =
+            (g("primary")?, g("surface")?, g("on_surface")?, g("surface_container")?, g("outline")?, g("on_surface_variant")?);
+        Some(Roles { primary, on_primary: g("on_primary")?, surface, on_surface, surface_container, outline, error: g("error")?,
+            on_surface_variant, highlight: g("tertiary")?,
+            // matugen novo já exporta estes; sem eles, deriva do que existe
+            primary_container: g("primary_container").unwrap_or_else(|| system::mix(primary, surface, 0.75)),
+            on_primary_container: g("on_primary_container").unwrap_or(on_surface),
+            secondary_container: g("secondary_container").unwrap_or_else(|| system::mix(surface_container, primary, 0.14)),
+            on_secondary_container: g("on_secondary_container").unwrap_or(on_surface),
+            outline_variant: g("outline_variant").unwrap_or_else(|| system::mix(outline, surface, 0.5)) })
     }
 }
 
@@ -181,6 +188,25 @@ pub fn parse_gsettings(s: &str) -> Option<PathBuf> { uri_path(s) }
 pub fn parse_swww(s: &str) -> Option<PathBuf> { s.lines().find_map(|l| l.split("image: ").nth(1)).and_then(uri_path) }
 /// `~/.config/plasma-org.kde.plasma.desktop-appletsrc` -> linha `Image=file:///home/x/a.png`
 pub fn parse_plasma(s: &str) -> Option<PathBuf> { s.lines().find_map(|l| l.trim().strip_prefix("Image=")).and_then(uri_path) }
+/// Look-and-feel padrão do Plasma (`contents/defaults`): `[Wallpaper] Image=Next` (nome de um pacote em /usr/share/wallpapers) ou um caminho.
+pub fn lol_image(s: &str) -> Option<String> { system::ini(s).get("Wallpaper")?.get("Image").cloned() }
+
+/// Wallpaper do Plasma: o `Image=` do appletsrc; sem ele, o nome do look-and-feel atual resolvido em /usr/share/wallpapers (maior resolução).
+fn plasma_wallpaper() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+    let applets = std::fs::read_to_string(home.join(".config/plasma-org.kde.plasma.desktop-appletsrc")).ok()?;
+    if let Some(p) = parse_plasma(&applets).filter(|p| p.exists()) { return Some(p); }
+    // Plasma não grava LookAndFeelPackage quando o usuário nunca trocou o look-and-feel: o padrão é o Breeze
+    let lol = system::ini(&std::fs::read_to_string(home.join(".config/kdeglobals")).ok()?).get("KDE").and_then(|k| k.get("LookAndFeelPackage")).cloned()
+        .unwrap_or_else(|| "org.kde.breeze.desktop".into());
+    let img = lol_image(&std::fs::read_to_string(format!("/usr/share/plasma/look-and-feel/{lol}/contents/defaults")).ok()?)?;
+    if img.starts_with('/') { return Some(PathBuf::from(img)); }
+    let mut files: Vec<PathBuf> = std::fs::read_dir(format!("/usr/share/wallpapers/{img}/contents/images")).ok()?.flatten().map(|e| e.path())
+        .filter(|p| matches!(p.extension().and_then(|s| s.to_str()), Some("png" | "jpg" | "jpeg"))).collect();
+    files.sort();
+    let res = |p: &PathBuf| p.file_stem().and_then(|s| s.to_str()).and_then(|n| n.split_once('x')).and_then(|(w, h)| Some(w.parse::<u32>().ok()? * h.parse::<u32>().ok()?));
+    files.into_iter().max_by_key(|p| res(p).unwrap_or(0))
+}
 
 fn sh(cmd: &str, args: &[&str]) -> Option<String> {
     let o = Command::new(cmd).args(args).output().ok()?;
@@ -194,7 +220,7 @@ pub fn wallpaper() -> Option<PathBuf> {
     order.iter().find_map(|k| match *k {
         "gnome" => ["picture-uri-dark", "picture-uri"].iter().find_map(|key| sh("gsettings", &["get", "org.gnome.desktop.background", key]).and_then(|s| parse_gsettings(&s))),
         "swww" => sh("swww", &["query"]).and_then(|s| parse_swww(&s)),
-        _ => parse_plasma(&std::fs::read_to_string(Path::new(&std::env::var_os("HOME")?).join(".config/plasma-org.kde.plasma.desktop-appletsrc")).ok()?),
+        _ => plasma_wallpaper(),
     }.filter(|p| p.exists()))
 }
 
@@ -227,6 +253,7 @@ pub struct Appearance {
     sys_err: Option<String>,
     sys_job: Option<Receiver<Result<Sys, String>>>,
     sys_at: Instant,
+    sys_src: Option<(GtkSource, QtSource)>,
     kind: ThemeKind,
     main: Option<PathBuf>,
     files: Vec<PathBuf>,
@@ -244,7 +271,7 @@ pub struct Appearance {
 impl Appearance {
     pub fn new() -> Self { Self::with_path(path()) }
     pub fn with_path(main: Option<PathBuf>) -> Self {
-        Self { look: Look::default(), roles: None, dark: true, warnings: vec![], sys: None, sys_err: None, sys_job: None, sys_at: Instant::now(), kind: ThemeKind::Default, main, files: vec![], stamp: vec![], look_err: None, palette: None, src: None,
+        Self { look: Look::default(), roles: None, dark: true, warnings: vec![], sys: None, sys_err: None, sys_job: None, sys_at: Instant::now(), sys_src: None, kind: ThemeKind::Default, main, files: vec![], stamp: vec![], look_err: None, palette: None, src: None,
             matugen_err: None, job: None, last_check: Instant::now(), key: None, first: true }
     }
 
@@ -258,6 +285,9 @@ impl Appearance {
 
     /// De onde vieram as cores do sistema (GTK/Qt), para as configurações.
     pub fn sys_origin(&self) -> Option<&str> { self.sys.as_ref().map(|s| s.origin.as_str()) }
+
+    /// Canto do tema do sistema em px (Adwaita = 6; GTK instalado = `border-radius` do button; Qt/KDE = None).
+    pub fn radius(&self) -> Option<u8> { self.sys.as_ref().and_then(|s| s.radius) }
 
     /// Wallpaper/imagem usada pela paleta atual (para mostrar nas configurações).
     pub fn source(&self) -> Option<&Path> { self.src.as_ref().map(|s| s.0.as_path()) }
@@ -300,13 +330,16 @@ impl Appearance {
         }
         self.kind = ui.theme;
         if ui.theme.is_system() {
-            // gsettings/arquivos fora da thread da UI; relê a cada 3 s para acompanhar o tema do sistema
-            if self.sys_job.is_none() && (self.sys_at.elapsed() > Duration::from_secs(3) || self.key.as_ref().map_or(true, |k| k.0 != ui.theme)) {
+            // gsettings/arquivos fora da thread da UI; relê a cada 3 s, ou na hora se mudou o tema ou a fonte dele
+            let src = (ui.gtk_source, ui.qt_source);
+            let theme_changed = self.key.as_ref().map_or(true, |k| k.0 != ui.theme);
+            let src_changed = self.sys_src != Some(src);
+            if self.sys_job.is_none() && (self.sys_at.elapsed() > Duration::from_secs(3) || theme_changed || src_changed) {
                 let gtk = ui.theme == ThemeKind::Gtk;
                 let (tx, rx) = channel();
-                std::thread::spawn(move || { let _ = tx.send(if gtk { system::gtk() } else { system::qt() }); });
-                self.sys_job = Some(rx); self.sys_at = Instant::now();
-                if self.key.as_ref().map_or(false, |k| k.0 != ui.theme) { self.sys = None; self.sys_err = None; }
+                std::thread::spawn(move || { let _ = tx.send(if gtk { system::gtk(src.0) } else { system::qt(src.1) }); });
+                self.sys_job = Some(rx); self.sys_at = Instant::now(); self.sys_src = Some(src);
+                if theme_changed || src_changed { self.sys = None; self.sys_err = None; }
             }
             if let Some(rx) = &self.sys_job {
                 match rx.try_recv() {
@@ -503,6 +536,27 @@ mod tests {
         let mut ap = Appearance::with_path(None);
         for _ in 0..100 { ap.update(&ui); if ap.warnings.iter().any(|w| w.contains("Qt")) { break; } std::thread::sleep(Duration::from_millis(20)); }
         assert!(ap.warnings.iter().any(|w| w.starts_with("Qt:")) && ap.roles.is_some() && !ap.dark, "{:?}", ap.warnings);
+    }
+
+    #[test]
+    fn radius_comes_from_the_system_theme() {
+        let mut ap = Appearance::with_path(None);
+        assert_eq!(ap.radius(), None);
+        let z = (0, 0, 0);
+        ap.sys = Some(Sys { roles: Roles { primary: z, on_primary: z, surface: z, on_surface: z, surface_container: z, outline: z, error: z, on_surface_variant: z, highlight: z, primary_container: z, on_primary_container: z, secondary_container: z, on_secondary_container: z, outline_variant: z },
+            dark: true, font: None, origin: "teste".into(), radius: Some(6) });
+        assert_eq!(ap.radius(), Some(6));
+    }
+
+    #[test]
+    fn plasma_look_and_feel_wallpaper_name() {
+        assert_eq!(super::lol_image("[Wallpaper]
+Image=Next
+"), Some("Next".into()));
+        assert_eq!(super::lol_image("[Other]
+Image=x
+"), None);
+        assert_eq!(super::parse_plasma("Image=file:///home/x/a%20b.png").as_deref(), Some(Path::new("/home/x/a b.png")));
     }
 
     #[test]

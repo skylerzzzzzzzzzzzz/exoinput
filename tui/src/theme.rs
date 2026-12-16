@@ -10,15 +10,15 @@ pub struct Styles { pub base: Style, pub selected: Style, pub border: Style, pub
 pub fn styles(r: Option<&Roles>, transparent: bool) -> Styles {
     let c = |(r, g, b)| Color::Rgb(r, g, b);
     let mut s = match r {
-        None => Styles { base: Style::new(), selected: Style::new().black().on_cyan(), border: Style::new(), error: Style::new().red(),
-            dim: Style::new().add_modifier(Modifier::DIM), title: Style::new().add_modifier(Modifier::BOLD), key: Style::new().cyan().bold(), hi: None },
+        None => Styles { base: Style::new(), selected: Style::new().black().on_cyan(), border: Style::new().add_modifier(Modifier::DIM), error: Style::new().red(),
+            dim: Style::new().add_modifier(Modifier::DIM), title: Style::new().cyan().add_modifier(Modifier::BOLD), key: Style::new().cyan().add_modifier(Modifier::BOLD), hi: None },
         Some(r) => Styles {
             base: Style::new().fg(c(r.on_surface)).bg(c(r.surface)),
             selected: Style::new().fg(c(r.on_primary)).bg(c(r.primary)),
             border: Style::new().fg(c(r.outline)).bg(c(r.surface)), // mesmo fundo do miolo: a borda é só uma linha fina, como no btop
             error: Style::new().fg(c(r.error)).bg(c(r.surface)),
             dim: Style::new().fg(c(r.on_surface_variant)).bg(c(r.surface)),
-            title: Style::new().fg(c(r.on_surface)).bg(c(r.surface)).add_modifier(Modifier::BOLD),
+            title: Style::new().fg(c(r.primary)).bg(c(r.surface)).add_modifier(Modifier::BOLD), // título/colchetes na cor de destaque, como no btop
             key: Style::new().fg(c(r.primary)).bg(c(r.surface)).add_modifier(Modifier::BOLD),
             hi: Some((r.surface, r.highlight)),
         },

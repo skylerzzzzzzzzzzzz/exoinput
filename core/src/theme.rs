@@ -11,6 +11,18 @@ impl ThemeKind {
     pub fn is_system(self) -> bool { matches!(self, Self::Gtk | Self::Qt) }
 }
 
+/// Tema GTK: o instalado no sistema (`gtk.css`/gsettings) ou o padrão do Adwaita (GNOME).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GtkSource { #[default] Installed, Adwaita }
+impl GtkSource { pub fn is_default(&self) -> bool { *self == Self::default() } }
+
+/// Tema Qt: o KDE aplicado (`kdeglobals`) ou a paleta personalizada do qt6ct/qt5ct.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum QtSource { #[default] Kde, Installed }
+impl QtSource { pub fn is_default(&self) -> bool { *self == Self::default() } }
+
 /// Idioma da interface (GUI e TUI). Padrão: o do sistema (`LC_ALL`/`LC_MESSAGES`/`LANG` começando com "pt"), senão inglês.
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -32,10 +44,14 @@ pub struct UiConfig {
     #[serde(default = "one")] pub scale: f32,
     /// Subtema da TUI: ligado = a TUI usa as cores do tema escolhido; desligado = cores do próprio terminal.
     #[serde(default = "yes")] pub tui_theme: bool,
+    /// Fonte do tema GTK (padrão: o instalado).
+    #[serde(default, skip_serializing_if = "GtkSource::is_default")] pub gtk_source: GtkSource,
+    /// Fonte do tema Qt (padrão: kdeglobals).
+    #[serde(default, skip_serializing_if = "QtSource::is_default")] pub qt_source: QtSource,
 }
 fn one() -> f32 { 1.0 }
 fn yes() -> bool { true }
-impl Default for UiConfig { fn default() -> Self { Self { theme: ThemeKind::Default, dark: true, seed: "#6750A4".into(), lang: Lang::detect(), scale: 1.0, tui_theme: true } } }
+impl Default for UiConfig { fn default() -> Self { Self { theme: ThemeKind::Default, dark: true, seed: "#6750A4".into(), lang: Lang::detect(), scale: 1.0, tui_theme: true, gtk_source: GtkSource::Installed, qt_source: QtSource::Kde } } }
 
 impl UiConfig {
     pub fn scale(&self) -> f32 { if self.scale.is_finite() { self.scale.clamp(0.75, 2.0) } else { 1.0 } }
@@ -61,7 +77,9 @@ pub struct Roles { pub primary: Rgb, pub on_primary: Rgb, pub surface: Rgb, pub 
     /// texto secundário (rótulos, subtítulos)
     pub on_surface_variant: Rgb,
     /// cor do botão do mouse que está apertado (no matugen = `tertiary`)
-    pub highlight: Rgb }
+    pub highlight: Rgb,
+    /// M3: containers tonais (botão tonal, chip/aba selecionada, FAB) e o contorno suave
+    pub primary_container: Rgb, pub on_primary_container: Rgb, pub secondary_container: Rgb, pub on_secondary_container: Rgb, pub outline_variant: Rgb }
 
 impl Roles {
     /// Sobrescreve um papel pelo nome do `theme.toml`; false se o nome não existe.
@@ -69,7 +87,10 @@ impl Roles {
         let f = match name {
             "primary" => &mut self.primary, "on_primary" => &mut self.on_primary, "surface" => &mut self.surface, "on_surface" => &mut self.on_surface,
             "surface_container" => &mut self.surface_container, "outline" => &mut self.outline, "error" => &mut self.error,
-            "on_surface_variant" => &mut self.on_surface_variant, "highlight" => &mut self.highlight, _ => return false,
+            "on_surface_variant" => &mut self.on_surface_variant, "highlight" => &mut self.highlight,
+            "primary_container" => &mut self.primary_container, "on_primary_container" => &mut self.on_primary_container,
+            "secondary_container" => &mut self.secondary_container, "on_secondary_container" => &mut self.on_secondary_container,
+            "outline_variant" => &mut self.outline_variant, _ => return false,
         };
         *f = c; true
     }
@@ -106,7 +127,11 @@ pub fn roles(seed: &str, dark: bool) -> Option<Roles> {
     let (p, op, sf, osf, sc, ol, er) = if dark { (80.0, 20.0, 6.0, 90.0, 12.0, 60.0, 80.0) } else { (40.0, 100.0, 98.0, 10.0, 94.0, 50.0, 40.0) };
     Some(Roles { primary: t(p, s, h), on_primary: t(op, s, h), surface: t(sf, 0.1, h), on_surface: t(osf, 0.1, h),
         surface_container: t(sc, 0.1, h), outline: t(ol, 0.08, h), error: t(er, 0.75, 0.0),
-        on_surface_variant: t(if dark { 80.0 } else { 30.0 }, 0.08, h), highlight: t(if dark { 75.0 } else { 45.0 }, (s * 0.8).clamp(0.35, 0.8), (h + 60.0) % 360.0) })
+        on_surface_variant: t(if dark { 80.0 } else { 30.0 }, 0.08, h), highlight: t(if dark { 75.0 } else { 45.0 }, (s * 0.8).clamp(0.35, 0.8), (h + 60.0) % 360.0),
+        // tonalidades do M3: container = tom 90 (claro) / 30 (escuro); texto do container = 10 / 90; contorno suave = 80 / 30
+        primary_container: t(if dark { 30.0 } else { 90.0 }, s * 0.9, h), on_primary_container: t(if dark { 90.0 } else { 10.0 }, s, h),
+        secondary_container: t(if dark { 30.0 } else { 90.0 }, (s * 0.45).clamp(0.2, 0.6), h), on_secondary_container: t(if dark { 90.0 } else { 10.0 }, (s * 0.35).clamp(0.15, 0.5), h),
+        outline_variant: t(if dark { 30.0 } else { 80.0 }, 0.08, h) })
 }
 
 #[cfg(test)]
@@ -132,6 +157,20 @@ seed = \"#112233\"
     }
 
     #[test]
+    fn gtk_and_qt_sources_default_roundtrip_and_old_toml_still_loads() {
+        let d = UiConfig::default();
+        assert_eq!((d.gtk_source, d.qt_source), (GtkSource::Installed, QtSource::Kde));
+        assert!(GtkSource::Installed.is_default() && QtSource::Kde.is_default() && !GtkSource::Adwaita.is_default() && !QtSource::Installed.is_default());
+        let s = toml::to_string_pretty(&d).unwrap();
+        assert!(!s.contains("gtk_source") && !s.contains("qt_source")); // o padrão não aparece no arquivo
+        let u = UiConfig { gtk_source: GtkSource::Adwaita, qt_source: QtSource::Installed, ..d };
+        let back: UiConfig = toml::from_str(&toml::to_string_pretty(&u).unwrap()).unwrap();
+        assert_eq!((back.gtk_source, back.qt_source), (GtkSource::Adwaita, QtSource::Installed));
+        let old: UiConfig = toml::from_str("theme = \"gtk\"\ndark = true\nseed = \"#112233\"\n").unwrap();
+        assert_eq!((old.gtk_source, old.qt_source), (GtkSource::Installed, QtSource::Kde));
+    }
+
+    #[test]
     fn hex_and_roles() {
         assert_eq!(parse_hex("#FF8000"), Some((255, 128, 0)));
         assert_eq!(parse_hex("FF8000"), None);
@@ -143,6 +182,9 @@ seed = \"#112233\"
         let lum = |c: Rgb| c.0 as u32 + c.1 as u32 + c.2 as u32;
         assert!(lum(d.surface) < lum(l.surface) && lum(d.primary) > lum(l.primary)); // escuro: superfície escura, primary claro
         assert!(lum(l.on_primary) > lum(l.primary)); // contraste
+        assert!(lum(l.secondary_container) > lum(l.on_secondary_container) && lum(l.primary_container) > lum(d.primary_container));
+        let mut rr = l.clone();
+        assert!(rr.set("secondary_container", (1, 2, 3)) && rr.secondary_container == (1, 2, 3) && rr.set("outline_variant", (4, 5, 6)) && !rr.set("nao", (0, 0, 0)));
         assert_eq!(roles("zzz", true), None);
     }
 }

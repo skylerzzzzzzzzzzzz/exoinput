@@ -157,8 +157,13 @@ fn draw(f: &mut Frame, app: &mut App) {
     let bt = theme::border_type(&look.tui.border);
     f.render_widget(Block::new().style(st.base), f.area());
     let (cl, cr) = theme::title_caps(bt);
-    let bordered = |t: String| Block::bordered().border_type(bt).border_style(st.border).style(st.base)
-        .title(Line::from(vec![Span::styled(format!("─{cl}"), st.border), Span::styled(t, st.title), Span::styled(cr, st.border)]));
+    let bordered = |title: Vec<Span<'static>>| {
+        let mut v = vec![Span::styled("─", st.border), Span::styled(cl, st.title)];
+        v.extend(title);
+        v.push(Span::styled(cr, st.title));
+        Block::bordered().border_type(bt).border_style(st.border).style(st.base).title(Line::from(v))
+    };
+    let lbl = |s: &str| vec![Span::styled(s.to_string(), st.title)];
     let [main, foot] = Layout::vertical([Constraint::Min(8), Constraint::Length(3)]).areas(f.area());
     let up = app.live.connected();
     let (help, msg): (String, &str) = match (&app.edit, &app.picker, app.settings) {
@@ -169,14 +174,17 @@ fn draw(f: &mut Frame, app: &mut App) {
             "←→ profile  space on/off  1-5 layer  ↑↓ button  c type  v param  Enter text  a/d/y profile  [ ] order  p/t/l matcher  w save  s settings  m light/dark  i language  q quit").into(), &app.msg),
     };
     let hs = if app.err { st.error } else { st.base };
-    let mut live = (if up { l.t("● ao vivo", "● live") } else { l.t("○ daemon desligado", "○ daemon off") }).to_string();
+    let live = (if up { l.t("● ao vivo", "● live") } else { l.t("○ daemon desligado", "○ daemon off") }).to_string();
+    let mut paused = String::new();
     if app.lock_on && app.cfg.scroll_lock != ScrollLock::Off {
-        live += if app.cfg.scroll_lock == ScrollLock::All { l.t(" · SCROLL LOCK: ExoInput pausado", " · SCROLL LOCK: ExoInput paused") } else { l.t(" · SCROLL LOCK: desativados voltam", " · SCROLL LOCK: disabled buttons back") };
+        paused = if app.cfg.scroll_lock == ScrollLock::All { l.t(" · SCROLL LOCK: ExoInput pausado", " · SCROLL LOCK: ExoInput paused") } else { l.t(" · SCROLL LOCK: desativados voltam", " · SCROLL LOCK: disabled buttons back") }.into();
     }
     // btop: a tecla em destaque, a descrição apagada (só nos textos de atalhos; edição, erro e mensagem seguem simples)
     let hints = app.edit.is_none() && app.picker.is_none() && !app.err;
     let line = if hints { hint_line(&help, msg, &st) } else { Line::from(format!("{help}  {msg}")).style(hs) };
-    f.render_widget(Paragraph::new(line).style(hs).wrap(Wrap { trim: true }).block(bordered(live)), foot);
+    let mut status = lbl(&live);
+    if !paused.is_empty() { status.push(Span::styled(paused, st.error.add_modifier(Modifier::BOLD))); } // aviso em erro/highlight, como no btop
+    f.render_widget(Paragraph::new(line).style(hs).wrap(Wrap { trim: true }).block(bordered(status)), foot);
     if app.settings {
         let u = &app.ui;
         let mut txt = format!("{}  [u]  {}\n\n{}: {:?}\n{}: {}\nseed: {}\n{}: {}\n{}", l.t("subtema da TUI", "TUI subtheme"), switch_text(u.tui_theme, l), l.t("tema", "theme"), u.theme, l.t("escuro", "dark"), app.ap.dark, u.seed,
@@ -185,12 +193,12 @@ fn draw(f: &mut Frame, app: &mut App) {
         if let Some(o) = app.ap.sys_origin().filter(|_| u.theme.is_system()) { txt += &format!("\n{}: {o}", l.t("cores de", "colors from")); }
         if let Some(p) = app.ap.source() { txt += &format!("\n{}: {}", l.t("cores de", "colors from"), p.display()); }
         for w in &app.ap.warnings { txt += &format!("\n⚠ {w}"); }
-        f.render_widget(Paragraph::new(txt).style(st.base).block(bordered(l.t("Configurações", "Settings").into())), main);
+        f.render_widget(Paragraph::new(txt).style(st.base).block(bordered(lbl(l.t("Configurações", "Settings")))), main);
         return;
     }
     if let Some((list, i)) = &app.picker {
         let rows: Vec<ListItem> = list.iter().enumerate().map(|(n, s)| ListItem::new(s.clone()).style(if n == *i { st.selected } else { st.base })).collect();
-        f.render_widget(List::new(rows).block(bordered(l.t("Apps gráficos em execução", "Running graphical apps").into())), main);
+        f.render_widget(List::new(rows).block(bordered(lbl(l.t("Apps gráficos em execução", "Running graphical apps")))), main);
         return;
     }
     let [side, right] = Layout::horizontal([Constraint::Length(look.tui.sidebar_width.min(main.width / 2)), Constraint::Min(20)]).areas(main);
@@ -199,7 +207,7 @@ fn draw(f: &mut Frame, app: &mut App) {
     let items: Vec<ListItem> = std::iter::once(&app.cfg.default).chain(&app.cfg.profiles).enumerate().map(|(i, p)| {
         let dot = if up && app.live_profile == p.name { "●" } else { " " };
         let on = if i == 0 { "   " } else if p.disabled { "[ ]" } else { "[x]" };
-        let name = Style::new().add_modifier(if p.disabled { Modifier::CROSSED_OUT } else { Modifier::empty() });
+        let name = Style::new().add_modifier(Modifier::BOLD | if p.disabled { Modifier::CROSSED_OUT } else { Modifier::empty() });
         let sub = edit::matcher_summary(&p.matcher, i == 0, l);
         let row = if i == app.sel { st.selected } else { st.base };
         ListItem::new(vec![
@@ -207,7 +215,7 @@ fn draw(f: &mut Frame, app: &mut App) {
             Line::from(Span::styled(format!("     {sub}"), if i == app.sel { st.selected } else { st.dim })),
         ]).style(row)
     }).collect();
-    f.render_widget(List::new(items).block(bordered(l.t("Perfis", "Profiles").into())), side);
+    f.render_widget(List::new(items).block(bordered(lbl(l.t("Perfis", "Profiles")))), side);
 
     // direita: abas de camada (com o nome do perfil e o matcher no título) e a tabela de botões
     let [tabs, table] = Layout::vertical([Constraint::Length(3), Constraint::Min(5)]).areas(right);
@@ -216,18 +224,19 @@ fn draw(f: &mut Frame, app: &mut App) {
     let d = |o: &Option<String>| o.clone().unwrap_or("-".into());
     let title = format!("{} · process={} title={} class={}", app.prof().name, d(&m.process), d(&m.title), d(&m.class));
     let names: Vec<String> = (1..=5).map(|n| format!("{} {n}", l.t("Camada", "Layer"))).collect();
-    f.render_widget(Tabs::new(names).select(layer).style(st.base).highlight_style(st.selected).block(bordered(title)), tabs);
+    f.render_widget(Tabs::new(names).select(layer).style(st.dim).highlight_style(st.selected).block(bordered(lbl(&title))), tabs);
     let now = Instant::now();
+    let bold = Style::new().add_modifier(Modifier::BOLD);
     let rows: Vec<Row> = (0..9).map(|i| {
         let a = app.prof().layers[layer].get(&BTNS[i]).cloned().unwrap_or(Action::None);
         let name = format!("{:?}", BTNS[i]);
         let lvl = app.pulses.level(&name, now);
-        let act = Cell::from(edit::describe(&a, l));
+        let act = Cell::from(edit::describe(&a, l)).style(bold);
         let act = if a == Action::None && i != app.btn && lvl <= 0.0 { act.style(st.dim.add_modifier(Modifier::DIM)) } else { act }; // sem ação: apagado, como o btop faz com o que não importa
-        Row::new(vec![Cell::from(name), act]).style(st.pulse(lvl, i == app.btn))
+        Row::new(vec![Cell::from(name).style(bold), act]).style(st.pulse(lvl, i == app.btn))
     }).collect();
-    let head = Row::new([l.t("Botão", "Button"), l.t("Ação", "Action")]).style(st.dim.add_modifier(Modifier::BOLD));
-    f.render_widget(Table::new(rows, [Constraint::Length(12), Constraint::Min(20)]).header(head).block(bordered(l.t("Botões", "Buttons").into())), table);
+    let head = Row::new([l.t("Botão", "Button"), l.t("Ação", "Action")]).style(st.key);
+    f.render_widget(Table::new(rows, [Constraint::Length(12), Constraint::Min(20)]).header(head).block(bordered(lbl(l.t("Botões", "Buttons")))), table);
 }
 
 /// "tecla descrição  tecla descrição ...": a tecla em negrito na cor de destaque, a descrição apagada.
@@ -422,5 +431,36 @@ mod tests {
         let line = t.lines().find(|l| l.contains("Perfis")).unwrap();
         let (cs, from) = (line.chars().collect::<Vec<_>>(), line[..line.find("Perfis").unwrap()].chars().count());
         assert!(from + cs[from..].iter().position(|c| *c == '╗').unwrap() >= 39);            // sidebar mais larga (coluna do canto, depois do título)
+    }
+
+    /// btop: título/colchetes e cabeçalho em destaque, valores em negrito, seleção com o fundo do primary e aviso de pausa em erro.
+    #[test]
+    fn btop_visuals_follow_theme_roles() {
+        let mut a = app();
+        a.ui = UiConfig { theme: theme::ThemeKind::Material3, ..a.ui.clone() };
+        a.ap.update(&a.ui);
+        let r = a.ap.roles.clone().unwrap();
+        let role = |x: (u8, u8, u8)| Color::Rgb(x.0, x.1, x.2);
+        let b = screen(&mut a, 110, 26);
+        let at = |b: &Buffer, s: &str| {
+            let t = text(b);
+            let y = row_of(&t, s);
+            let line = t.lines().nth(y as usize).unwrap();
+            let x = line[..line.find(s).unwrap()].chars().count() as u16;           // find() é em bytes; acentos e box-drawing contam 1 coluna
+            let c = &b[(x, y)];
+            (c.fg, c.bg, c.modifier)
+        };
+        let (fg, _, m) = at(&b, "Perfis");                                          // título dentro da borda
+        assert_eq!(fg, role(r.primary)); assert!(m.contains(Modifier::BOLD));
+        assert_eq!(b[(0, 0)].fg, role(r.outline), "borda apagada");
+        let (fg, _, m) = at(&b, "Botão");                                           // cabeçalho da tabela
+        assert_eq!(fg, role(r.primary)); assert!(m.contains(Modifier::BOLD));
+        let (fg, bg, m) = at(&b, "Middle");                                         // valor: normal (on_surface), negrito
+        assert_eq!((fg, bg), (role(r.on_surface), role(r.surface))); assert!(m.contains(Modifier::BOLD));
+        let (fg, bg, m) = at(&b, "Left");                                           // linha selecionada: primary + on_primary
+        assert_eq!((fg, bg), (role(r.on_primary), role(r.primary))); assert!(m.contains(Modifier::BOLD));
+        a.lock_on = true;                                                           // scroll_lock padrão = All
+        let (fg, _, m) = at(&screen(&mut a, 110, 26), "ExoInput pausado");
+        assert_eq!(fg, role(r.error)); assert!(m.contains(Modifier::BOLD), "aviso de pausa em erro");
     }
 }

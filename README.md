@@ -38,14 +38,14 @@ cargo build --release -p exoinput-linux -p exoinput-gui -p exoinput-tui
 
 - **Config** is `~/.config/exoinput/config.toml`. Per profile: `[default.scroll]` (`invert`, `invert_h`, `lines`) and `[default.opts]` (`mouse_speed`, `ignore_v_ms`, `ignore_h_ms`, `swap_buttons`, `run_command`). The GUI edits them in the Scrolling and Options tabs. In the GUI, the `⋮` menu next to *Add* copies, deletes and reorders profiles and saves or loads a single profile as a file.
 - **Look** (colors, font, window, TUI) is `~/.config/exoinput/theme.toml`, an Alacritty-style file that the app never overwrites. Settings → *Open theme.toml* creates it from a commented template and opens it. See `docs/look.md`.
-  - Themes (Default, Material 3, Matugen, GTK, Qt/KDE) change **only colors and the font**. Layout (sidebar width, corner radius, opacity, TUI border) changes only in `theme.toml`.
-  - The whole app uses one font size. Settings has a scale slider (75–200%).
-  - The TUI is a subtheme: it takes the colors of the chosen theme and your terminal's font.
+  - Themes (Default, Material 3, Matugen, GTK, Qt/KDE) change colors, the font and (in GTK/Qt) the corner radius. Material 3 and Matugen use the M3 components (tonal chips/buttons, switch with check, FAB, primary/secondary containers). GTK and Qt/KDE each have a two-way choice in Settings: **GTK** → `Adwaita` (stock GNOME palette and Adwaita Sans) or `GTK installed`; **Qt / KDE** → `Installed Qt` (qt6ct/qt5ct palette) or `Applied KDE` (`kdeglobals`). Typed as `gtk_source` / `qt_source` in `ui.toml`. Layout (sidebar width, opacity, TUI border) changes only in `theme.toml`.
+  - The whole app uses one font size. Settings has a scale slider (75–200%); the window shrinks/grows with it, so the layout stays the same at 75% and 100%.
+  - The TUI is a subtheme in the btop++ style: it takes the colors of the chosen theme and your terminal's font; box titles sit inside the border (`─┐Profiles┌`), keys and headers are highlighted.
 - **Per-window profile**: X11 (`xdotool`), sway, Hyprland, KDE Wayland (`kdotool`) and GNOME Wayland (extension in `gnome-extension/`).
 - `profile_by = "cursor"` (top of the TOML) picks the profile from the window under the cursor, like XMBC on Windows. The default is `"focus"`. Cursor mode: Hyprland (tested) and X11 (untested); elsewhere it falls back to the focused window.
 - As a systemd user service the daemon must inherit the session environment: `HYPRLAND_INSTANCE_SIGNATURE` (Hyprland), `KDE_SESSION_VERSION=6` (kdotool), `WAYLAND_DISPLAY`. If one is missing, per-window profiles fall back to Default. Import them with `systemctl --user import-environment` (or `dbus-update-activation-environment --systemd`) at session start.
 - **Scroll Lock** pauses XMBC (like the real one). `scroll_lock = "all"` (default) passes everything through, `"disabled"` only re-enables buttons mapped to *Disabled*, `"off"` ignores the key. The GUI and TUI show when it is on. The daemon watches keyboards read-only for this one key (it reads no other key).
-- Absolute pointers (tablets, touch screens) are ignored by the daemon; only relative mice are remapped.
+- Touch screens and pens are ignored by the daemon. Mouse-like absolute pointers (e.g. a QEMU USB Tablet) are captured and mirrored through a virtual tablet, so they can be remapped too.
 
 ## Status
 

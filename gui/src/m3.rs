@@ -36,8 +36,8 @@ pub fn install(fd: &mut egui::FontDefinitions, roboto_first: bool) {
 }
 
 fn c((r, g, b): Rgb) -> Color32 { Color32::from_rgb(r, g, b) }
-/// Fundo "tonal" do M3: o container tingido com a cor primária.
-pub fn tonal(r: &Roles, t: f32) -> Color32 { c(mix(r.surface_container, r.primary, t)) }
+/// Fundo "tonal" do M3 (botão tonal, chip/aba selecionada): secondary-container misturado com o texto dele (`t` = camada de estado).
+pub fn tonal(r: &Roles, t: f32) -> Color32 { c(mix(r.secondary_container, r.on_secondary_container, t)) }
 
 fn state(base: Color32, over: Color32, resp: &Response) -> Color32 {
     // camada de estado do M3: 8% ao passar o mouse, 12% apertado
@@ -67,16 +67,18 @@ pub fn switch(ui: &mut Ui, r: &Roles, on: &mut bool, small: bool) -> Response {
     let p = ui.painter();
     p.rect(rect, rect.height() / 2.0, track, Stroke::new(2.0 * (1.0 - t), dim(ui, outline)), StrokeKind::Inside);
     let h = rect.height();
-    let rad = (h * 0.25 + h * 0.25 * t) + if resp.hovered() { 1.5 } else { 0.0 };
+    let rad = (h * 0.25 + h * 0.125 * t) + if resp.hovered() { 1.5 } else { 0.0 }; // M3: bolinha 16 -> 24 (no trilho de 32)
     let (x0, x1) = (rect.left() + h / 2.0, rect.right() - h / 2.0);
     let thumb = dim(ui, outline.lerp_to_gamma(c(r.on_primary), t));
-    p.circle_filled(egui::pos2(x0 + (x1 - x0) * t, rect.center().y), rad, thumb);
+    let (x, y) = (x0 + (x1 - x0) * t, rect.center().y);
+    p.circle_filled(egui::pos2(x, y), rad, thumb);
+    if t > 0.5 { p.text(egui::pos2(x, y), egui::Align2::CENTER_CENTER, ic::CHECK, FontId::new(h * 0.4, icons()), dim(ui, c(r.primary).gamma_multiply(t))); } // ✓ dentro da bolinha, como no M3
     resp
 }
 
 /// Botão pill (40 px de altura). Sem texto vira um círculo só com o ícone. `filled` = ação principal (primária); senão, tonal.
 pub fn pill(ui: &mut Ui, r: &Roles, icon: Option<char>, text: &str, filled: bool) -> Response {
-    let (bg, fg) = if filled { (c(r.primary), c(r.on_primary)) } else { (tonal(r, 0.2), c(r.on_surface)) };
+    let (bg, fg) = if filled { (c(r.primary), c(r.on_primary)) } else { (tonal(r, 0.0), c(r.on_secondary_container)) };
     let (bg, fg) = (dim(ui, bg), dim(ui, fg));
     let ig = icon.map(|ch| ui.painter().layout_no_wrap(ch.to_string(), FontId::new(fs(ui) + 4.0, icons()), fg));
     let tg = (!text.is_empty()).then(|| text_w(ui, medium(), fs(ui), text, fg));
@@ -96,24 +98,24 @@ pub fn pill(ui: &mut Ui, r: &Roles, icon: Option<char>, text: &str, filled: bool
 
 /// Chip de filtro (32 px): selecionado = fundo tonal com ✓; não selecionado = só contorno.
 pub fn chip(ui: &mut Ui, r: &Roles, selected: bool, text: &str) -> Response {
-    let fg = c(r.on_surface);
+    let fg = if selected { c(r.on_secondary_container) } else { c(r.on_surface) };
     let tg = text_w(ui, medium(), fs(ui), text, fg);
     let check = selected.then(|| ui.painter().layout_no_wrap(ic::CHECK.to_string(), FontId::new(fs(ui) + 4.0, icons()), fg));
     let cw = check.as_ref().map_or(0.0, |g| g.size().x + 8.0);
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(tg.size().x + cw + 24.0, 32.0), Sense::click());
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), selected, text));
     let p = ui.painter();
-    if selected { p.rect_filled(rect, 8.0, state(tonal(r, 0.28), fg, &resp)); }
-    else { p.rect(rect, 8.0, state(Color32::TRANSPARENT, fg, &resp), Stroke::new(1.0, c(mix(r.outline, r.surface, 0.35))), StrokeKind::Inside); }
+    if selected { p.rect_filled(rect, 8.0, state(tonal(r, 0.0), fg, &resp)); }
+    else { p.rect(rect, 8.0, state(Color32::TRANSPARENT, fg, &resp), Stroke::new(1.0, c(r.outline_variant)), StrokeKind::Inside); }
     let mut x = rect.left() + 12.0;
     if let Some(g) = check { let w = g.size().x; p.galley(egui::pos2(x, rect.center().y - g.size().y / 2.0), g, fg); x += w + 8.0; }
     p.galley(egui::pos2(x, rect.center().y - tg.size().y / 2.0), tg, fg);
     resp
 }
 
-/// FAB estendido (56 px, ícone + texto), na cor primária.
+/// FAB estendido (56 px, ícone + texto), em primary-container como no M3.
 pub fn fab(ui: &mut Ui, r: &Roles, icon: char, text: &str) -> Response {
-    let (bg, fg) = (c(r.primary), c(r.on_primary));
+    let (bg, fg) = (c(r.primary_container), c(r.on_primary_container));
     let ig = ui.painter().layout_no_wrap(icon.to_string(), FontId::new(24.0, icons()), fg);
     let tg = text_w(ui, medium(), fs(ui), text, fg);
     let w = 16.0 + ig.size().x + 12.0 + tg.size().x + 20.0;
@@ -173,17 +175,19 @@ mod tests {
         assert!(a.font_data.contains_key("icons") && a.families.contains_key(&medium()) && a.families.contains_key(&icons()));
     }
 
-    /// Texto de botão/chip tem de ser legível sobre as cores de estado (hover/pressionado) nos dois modos e no matugen-like.
+    /// Texto de botão/chip tem de ser legível sobre as cores de estado (hover/pressionado) nos dois modos.
     #[test]
     fn component_text_is_readable_in_every_state() {
         for dark in [true, false] {
             let r = exoinput_core::theme::roles("#6750A4", dark).unwrap();
-            let (on_s, on_p) = (c(r.on_surface), c(r.on_primary));
-            for t in [0.2, 0.28] { // tonal normal e chip selecionado; +12% de estado pressionado
+            let (on_sc, on_p, on_s) = (c(r.on_secondary_container), c(r.on_primary), c(r.on_surface));
+            for t in [0.0, 0.08, 0.12] { // botão tonal/chip: repouso, hover, apertado
                 let bg = tonal(&r, t);
-                assert!(contrast(on_s, bg.lerp_to_gamma(on_s, 0.12)) >= 4.5, "tonal {t} dark={dark}");
+                assert!(contrast(on_sc, bg) >= 4.5, "tonal {t} dark={dark}"); // `t` já é a camada de estado
             }
             assert!(contrast(on_p, c(r.primary).lerp_to_gamma(on_p, 0.12)) >= 4.5, "primary dark={dark}");
+            // rótulo solto na superfície e sobre os containers (FAB/primary-container, chip/secondary-container)
+            assert!(contrast(on_s, c(r.surface)) >= 4.5 && contrast(on_s, c(r.primary_container)) >= 4.5 && contrast(on_s, c(r.secondary_container)) >= 4.5, "containers dark={dark}");
         }
     }
 }

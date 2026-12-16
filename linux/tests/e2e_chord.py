@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """E2E do Chording no daemon, com os mesmos cenários medidos no XMBC 2.20.5 (docs/xmbc-observed-behaviour.md).
-X1 = botão do chord; X2 dentro do chord = tecla a; "Default (No Chord)" = tecla b. Uso: python3 e2e_chord.py <xmbc-bin>"""
+X1 = botão do chord; X2 dentro do chord = tecla a; "Default (No Chord)" = tecla b. Uso: python3 e2e_chord.py <exoinput-bin>"""
 import subprocess, sys, time, tempfile, select
 from evdev import UInput, InputDevice, ecodes as e, list_devices
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); import leds; leds.ensure_off()
@@ -16,7 +16,7 @@ time.sleep(0.5)
 def run(block, after, move, scenarios):
     open(f := tempfile.mktemp(suffix=".toml"), "w").write(CFG.format(block=str(block).lower(), after=after, move=str(move).lower()))
     d = subprocess.Popen([sys.argv[1], f], stderr=subprocess.DEVNULL); time.sleep(3.5)
-    out = next(InputDevice(p) for p in list_devices() if InputDevice(p).name == "xmbc virtual mouse")
+    out = next(InputDevice(p) for p in list_devices() if InputDevice(p).name == "exoinput virtual mouse")
     res = {}
     for nome, fn in scenarios:
         while select.select([out.fd], [], [], 0.05)[0]: out.read()

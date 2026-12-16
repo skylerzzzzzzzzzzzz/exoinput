@@ -1,7 +1,7 @@
 //! Janela em foco por shell-out. shortcut: spawn a cada poll (~150ms), trocar por x11rb/IPC persistente se pesar.
 //! X11: xdotool. Wayland: sway, Hyprland e KDE (kdotool). GNOME/Wayland não expõe API -> None (cai no perfil Default).
 use std::process::Command;
-use xmbc_core::WindowInfo;
+use exoinput_core::WindowInfo;
 
 fn out(cmd: &str, args: &[&str]) -> Option<String> {
     let o = Command::new(cmd).args(args).output().ok()?;
@@ -30,7 +30,7 @@ pub fn focused() -> Option<WindowInfo> {
     }
     if std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.contains("GNOME")) && has("WAYLAND_DISPLAY") {
         // escrito pela extensão em gnome-extension/; None (-> Default) se não instalada ou sem janela em foco
-        let f = format!("{}/xmbc-focus.json", std::env::var("XDG_RUNTIME_DIR").ok()?);
+        let f = format!("{}/exoinput-focus.json", std::env::var("XDG_RUNTIME_DIR").ok()?);
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(f).ok()?).ok()?;
         let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
         return Some(WindowInfo { process: comm(&v["pid"].to_string()), title: s("title"), class: s("class") });

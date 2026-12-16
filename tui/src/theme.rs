@@ -1,7 +1,7 @@
 //! Estilos ratatui sobre o tema compartilhado do core.
 use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::widgets::BorderType;
-pub use xmbc_core::theme::*;
+pub use exoinput_core::theme::*;
 
 /// Estilos prontos para a UI; sem papéis de cor = cores do próprio terminal.
 pub struct Styles { pub base: Style, pub selected: Style, pub border: Style, pub error: Style, pub dim: Style, hi: Option<(Rgb, Rgb)> }

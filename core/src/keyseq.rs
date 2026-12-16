@@ -1,5 +1,5 @@
 //! Sintaxe de teclas simuladas do XMBC -> passos. Exemplos (do texto de ajuda do próprio XMBC): `{ALT}{F4}`, `{CTRL}A{CTRL}S`,
-//! `{CTRL}bmy text{CTRL}b`, `{HOLDMS:50}r`, `{PRESS}abc{WAITMS100}{RELEASE}cba`. Também aceita o formato antigo do xmbc-rs: `ctrl+c`.
+//! `{CTRL}bmy text{CTRL}b`, `{HOLDMS:50}r`, `{PRESS}abc{WAITMS100}{RELEASE}cba`. Também aceita o formato antigo do exoinput: `ctrl+c`.
 //! Os nomes de tecla são sufixos de nome do evdev (`leftctrl`, `a`, `f4`, `btn_left`): o daemon só prefixa `KEY_`.
 //! Modificador (`{CTRL}`...) vale só para a PRÓXIMA tecla (doc do XMBC). Maiúscula não vira Shift (o XMBC diz "CTRL+a" para `{CTRL}A`).
 //! shortcut: sem {LAYER:..}, {RUN..}, {MSET..}/{MADD..}, {LOCK..}, {SC:n}/{VKC:n}, {CB:..}, {OD}/{OU}/{OR}: viram `unknown`; trocar se alguém precisar.
@@ -64,7 +64,7 @@ impl B {
 pub fn parse(s: &str) -> Parsed {
     let mut p = Parsed::default();
     let t = s.trim();
-    // formato antigo do xmbc-rs: "ctrl+c", sem chaves. Um "+" sozinho é o caractere "+", não um separador.
+    // formato antigo do exoinput: "ctrl+c", sem chaves. Um "+" sozinho é o caractere "+", não um separador.
     if !t.contains('{') && t.len() > 1 && t.contains('+') && !t.starts_with('+') && !t.ends_with('+') {
         let ks: Vec<String> = t.split('+').filter_map(|x| { let k = key(&x.trim().to_lowercase()).or_else(|| match x.trim().to_lowercase().as_str() { "super" | "win" | "meta" => Some("leftmeta".into()), _ => None }); if k.is_none() { p.unknown.push(x.into()); } k }).collect();
         p.steps = ks.iter().map(|k| Step::Down(k.clone())).chain(ks.iter().rev().map(|k| Step::Up(k.clone()))).collect();

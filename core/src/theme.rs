@@ -1,4 +1,4 @@
-//! Tema compartilhado (TUI/GUI) + persistência em ~/.config/xmbc/ui.toml.
+//! Tema compartilhado (TUI/GUI) + persistência em ~/.config/exoinput/ui.toml.
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
@@ -41,7 +41,7 @@ impl UiConfig {
     pub fn scale(&self) -> f32 { if self.scale.is_finite() { self.scale.clamp(0.75, 2.0) } else { 1.0 } }
     pub fn path() -> Option<std::path::PathBuf> {
         let h = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
-        Some(std::path::Path::new(&h).join(".config/xmbc/ui.toml"))
+        Some(std::path::Path::new(&h).join(".config/exoinput/ui.toml"))
     }
     /// Arquivo ausente ou inválido = padrão.
     pub fn load() -> Self {

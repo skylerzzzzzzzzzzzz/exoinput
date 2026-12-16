@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ExoInput
+Comment=Per-app mouse button remapping (X-Mouse Button Control alternative)
+Exec=exoinput-gui
+Icon=exoinput
+Categories=Settings;HardwareSettings;
+Terminal=false
+StartupWMClass=exoinput

@@ -82,7 +82,7 @@ pub const TEMPLATE: &str = include_str!("theme.template.toml");
 
 pub fn dir() -> Option<PathBuf> {
     let h = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
-    Some(Path::new(&h).join(".config/xmbc"))
+    Some(Path::new(&h).join(".config/exoinput"))
 }
 pub fn path() -> Option<PathBuf> { dir().map(|d| d.join("theme.toml")) }
 
@@ -364,7 +364,7 @@ mod tests {
     use std::io::Write;
 
     fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("xmbc-look-{}-{name}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("exoinput-look-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -467,8 +467,8 @@ mod tests {
         if !have_matugen() { eprintln!("matugen ausente: teste pulado"); return; }
         let d = tmp("template"); let (img, out) = (d.join("w.png"), d.join("colors.toml"));
         write_png(&img);
-        let tpl = Path::new(env!("CARGO_MANIFEST_DIR")).join("../packaging/matugen/xmbc-colors.toml");
-        write(&d.join("matugen.toml"), &format!("[config]\n[templates.xmbc]\ninput_path = '{}'\noutput_path = '{}'\n", tpl.display(), out.display()));
+        let tpl = Path::new(env!("CARGO_MANIFEST_DIR")).join("../packaging/matugen/exoinput-colors.toml");
+        write(&d.join("matugen.toml"), &format!("[config]\n[templates.exoinput]\ninput_path = '{}'\noutput_path = '{}'\n", tpl.display(), out.display()));
         let o = Command::new("matugen").args(["-c"]).arg(d.join("matugen.toml")).arg("image").arg(&img).args(["--prefer", "saturation", "-q"]).output().unwrap();
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
         write(&d.join("theme.toml"), &format!("import = ['{}']\n[window]\nopacity = 0.9\n", out.display()));

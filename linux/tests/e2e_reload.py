@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """E2E do "Aplicar": o daemon recarrega o config.toml quando o arquivo muda, avisa no socket (R ok / R err),
-e um arquivo inválido não derruba nem troca a config em uso. Uso: python3 -u e2e_reload.py <xmbc-bin>"""
+e um arquivo inválido não derruba nem troca a config em uso. Uso: python3 -u e2e_reload.py <exoinput-bin>"""
 import os, select, socket, subprocess, sys, tempfile, time
 from evdev import UInput, InputDevice, ecodes as e, list_devices
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); import leds; leds.ensure_off()
@@ -10,8 +10,8 @@ def cfg(btn):
 path, sock_path = tempfile.mktemp(suffix=".toml"), tempfile.mktemp(suffix=".sock")
 open(path, "w").write(cfg("Right"))
 fake = UInput({e.EV_KEY: [e.BTN_LEFT, e.BTN_SIDE, e.BTN_MIDDLE], e.EV_REL: [e.REL_X, e.REL_Y]}, name="fake reload mouse"); time.sleep(0.5)
-d = subprocess.Popen([sys.argv[1], path], stderr=subprocess.DEVNULL, env=dict(os.environ, XMBC_SOCK=sock_path)); time.sleep(3.5)
-out = next(InputDevice(p) for p in list_devices() if InputDevice(p).name == "xmbc virtual mouse")
+d = subprocess.Popen([sys.argv[1], path], stderr=subprocess.DEVNULL, env=dict(os.environ, EXOINPUT_SOCK=sock_path)); time.sleep(3.5)
+out = next(InputDevice(p) for p in list_devices() if InputDevice(p).name == "exoinput virtual mouse")
 live = socket.socket(socket.AF_UNIX); live.connect(sock_path); live.settimeout(0.2)
 
 def drain(t=0.3):

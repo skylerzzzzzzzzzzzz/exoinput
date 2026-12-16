@@ -1,16 +1,16 @@
-//! Editor GUI (egui) do config TOML. Uso: xmbc-gui [config.toml] (padrão ~/.config/xmbc/config.toml)
-//! Visual: `~/.config/xmbc/theme.toml` (recarrega sozinho; ver docs/look.md). Clique ao vivo: socket do daemon.
+//! Editor GUI (egui) do config TOML. Uso: exoinput-gui [config.toml] (padrão ~/.config/exoinput/config.toml)
+//! Visual: `~/.config/exoinput/theme.toml` (recarrega sozinho; ver docs/look.md). Clique ao vivo: socket do daemon.
 use eframe::egui::{self, Color32};
 use std::fmt::Debug;
 use std::mem::discriminant as disc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use xmbc_core::edit::{self, MatcherField, BTNS, MEDIA, TIMINGS, WINOPS};
-use xmbc_core::keyseq;
-use xmbc_core::live::{Client, Live, Pulses};
-use xmbc_core::look::{self, Appearance};
-use xmbc_core::theme::{parse_hex, Lang, Roles, ThemeKind, UiConfig};
-use xmbc_core::*;
+use exoinput_core::edit::{self, MatcherField, BTNS, MEDIA, TIMINGS, WINOPS};
+use exoinput_core::keyseq;
+use exoinput_core::live::{Client, Live, Pulses};
+use exoinput_core::look::{self, Appearance};
+use exoinput_core::theme::{parse_hex, Lang, Roles, ThemeKind, UiConfig};
+use exoinput_core::*;
 
 mod m3;
 mod tabs;
@@ -379,7 +379,7 @@ impl App {
                     note(ui, l.t("Ligado (padrão do XMBC): Left mapeado para C dispara só o C. Desligado: dispara o Left e o C, em todos os mapeamentos. Vale depois de Aplicar. Cada mapeamento também tem a sua caixa.", "On (XMBC default): Left mapped to C fires only C. Off: fires Left and C, for every mapping. Takes effect after Apply. Each mapping also has its own box."));
                 });
                 Self::card(ui, "Scroll Lock", |ui| {
-                    for (m, pt, en) in [(ScrollLock::All, "Pausar o XMBC (padrão do XMBC)", "Pause XMBC (XMBC default)"), (ScrollLock::Disabled, "Só os botões desativados voltam a funcionar", "Only disabled buttons come back"), (ScrollLock::Off, "Nada", "Nothing")] {
+                    for (m, pt, en) in [(ScrollLock::All, "Pausar o ExoInput (padrão do XMBC)", "Pause ExoInput (XMBC default)"), (ScrollLock::Disabled, "Só os botões desativados voltam a funcionar", "Only disabled buttons come back"), (ScrollLock::Off, "Nada", "Nothing")] {
                         ui.radio_value(&mut self.cfg.scroll_lock, m, l.t(pt, en));
                     }
                     note(ui, l.t("A tecla Scroll Lock liga e desliga. Vale depois de Aplicar. Ao ligar, o daemon solta o que estiver preso (botão, tecla segurada).", "The Scroll Lock key toggles it. Takes effect after Apply. When it turns on, the daemon releases anything held (button, held key)."));
@@ -394,7 +394,7 @@ impl App {
                     note(ui, l.t("Borda e largura da sidebar da TUI: [tui] no theme.toml", "TUI border and sidebar width: [tui] in theme.toml"));
                 });
                 Self::card(ui, l.t("Arquivo de customização", "Customization file"), |ui| {
-                    let path = look::path().map_or("~/.config/xmbc/theme.toml".into(), |p| p.display().to_string());
+                    let path = look::path().map_or("~/.config/exoinput/theme.toml".into(), |p| p.display().to_string());
                     ui.label(egui::RichText::new(&path).monospace());
                     note(ui, l.t("Fonte, tamanho, cores, largura da sidebar, cantos e transparência. Recarrega sozinho ao salvar.", "Font, size, colors, sidebar width, corners and transparency. Reloads by itself when saved."));
                     if ui.button(l.t("Abrir theme.toml", "Open theme.toml")).clicked() {
@@ -556,7 +556,7 @@ impl eframe::App for App {
         for e in self.live.poll() { match e {
             Live::Profile(n) => self.live_profile = n,
             Live::Lock(on) => self.lock_on = on,
-            Live::Reload(ok) if self.applying.take().is_some() => { let l = self.ui.lang; self.say(if ok { Ok(l.t("aplicado", "applied")) } else { Err(l.t("o daemon recusou o arquivo (veja o log: journalctl --user -u xmbc); continua valendo o anterior", "the daemon rejected the file (see journalctl --user -u xmbc); the previous one stays active").into()) }); }
+            Live::Reload(ok) if self.applying.take().is_some() => { let l = self.ui.lang; self.say(if ok { Ok(l.t("aplicado", "applied")) } else { Err(l.t("o daemon recusou o arquivo (veja o log: journalctl --user -u exoinput); continua valendo o anterior", "the daemon rejected the file (see journalctl --user -u exoinput); the previous one stays active").into()) }); }
             e => self.pulses.apply(&e),
         } }
         if self.applying.is_some_and(|t| t.elapsed() > Duration::from_secs(3)) { self.applying = None; let l = self.ui.lang; self.say(Err(l.t("salvo, mas o daemon não confirmou (versão antiga?)", "saved, but the daemon did not confirm (old version?)").into())); }
@@ -598,10 +598,10 @@ impl eframe::App for App {
                 ui.add_space(8.0);
                 let up = self.live.connected();
                 let (dot, tip) = if up { (Color32::from_rgb(0x4c, 0xaf, 0x50), l.t("daemon conectado: os cliques acendem aqui", "daemon connected: clicks light up here")) }
-                    else { (Color32::GRAY, l.t("daemon desligado: nada acende (systemctl --user start xmbc)", "daemon off: nothing lights up (systemctl --user start xmbc)")) };
+                    else { (Color32::GRAY, l.t("daemon desligado: nada acende (systemctl --user start exoinput)", "daemon off: nothing lights up (systemctl --user start exoinput)")) };
                 ui.colored_label(dot, "●").on_hover_text(tip);
                 if self.lock_on && self.cfg.scroll_lock != ScrollLock::Off {
-                    let s = if self.cfg.scroll_lock == ScrollLock::All { l.t("Scroll Lock: XMBC pausado", "Scroll Lock: XMBC paused") } else { l.t("Scroll Lock: desativados voltam", "Scroll Lock: disabled buttons back") };
+                    let s = if self.cfg.scroll_lock == ScrollLock::All { l.t("Scroll Lock: ExoInput pausado", "Scroll Lock: ExoInput paused") } else { l.t("Scroll Lock: desativados voltam", "Scroll Lock: disabled buttons back") };
                     ui.colored_label(ui.visuals().error_fg_color, s).on_hover_text(l.t("Aperte Scroll Lock de novo para voltar ao normal", "Press Scroll Lock again to go back to normal"));
                 }
             });
@@ -657,9 +657,10 @@ impl eframe::App for App {
 }
 
 fn main() -> eframe::Result {
+    exoinput_core::migrate_old_config();
     let path = std::env::args().nth(1).unwrap_or_else(|| {
         let h = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
-        format!("{h}/.config/xmbc/config.toml")
+        format!("{h}/.config/exoinput/config.toml")
     });
     // arquivo inexistente = config vazia; inválido aborta para não sobrescrevê-lo ao salvar
     let cfg = match std::fs::read_to_string(&path) {
@@ -669,8 +670,8 @@ fn main() -> eframe::Result {
     // app_id fixo: é por ele que as regras de blur do compositor (docs/look.md) reconhecem a janela
     // transparente só se o theme.toml pedir (opacity < 1; mudar isso exige reiniciar): janela opaca é mais barata e não depende do compositor
     let transparent = look::path().map_or(false, |p| look::load_from(&p).look.window.opacity < 1.0);
-    let vp = egui::ViewportBuilder::default().with_inner_size([1040.0, 660.0]).with_app_id("xmbc").with_transparent(transparent);
-    eframe::run_native("XMBC", eframe::NativeOptions { viewport: vp, multisampling: 4, ..Default::default() }, Box::new(|cc| Ok(Box::new(App::new(cfg, path, &cc.egui_ctx)))))
+    let vp = egui::ViewportBuilder::default().with_inner_size([1040.0, 660.0]).with_app_id("exoinput").with_transparent(transparent);
+    eframe::run_native("ExoInput", eframe::NativeOptions { viewport: vp, multisampling: 4, ..Default::default() }, Box::new(|cc| Ok(Box::new(App::new(cfg, path, &cc.egui_ctx)))))
 }
 
 #[cfg(test)]
@@ -692,7 +693,7 @@ mod tests {
     #[test]
     fn m3_visuals() {
         for neutral in [false, true] { for dark in [true, false] {
-            let r = xmbc_core::theme::roles("#6750A4", dark).unwrap();
+            let r = exoinput_core::theme::roles("#6750A4", dark).unwrap();
             let v = visuals(&r, dark, 12, 1.0, neutral);
             assert_eq!(v.panel_fill, c32(r.surface));
             assert_eq!(v.window_corner_radius, egui::CornerRadius::same(12));
@@ -711,7 +712,7 @@ mod tests {
     #[test]
     fn unchecked_checkbox_outline_is_visible() {
         for dark in [true, false] {
-            let r = xmbc_core::theme::roles("#6750A4", dark).unwrap();
+            let r = exoinput_core::theme::roles("#6750A4", dark).unwrap();
             let v = visuals(&r, dark, 12, 1.0, false);
             assert!(contrast(v.widgets.inactive.bg_stroke.color, v.panel_fill) >= 3.0, "dark={dark}"); // 3:1 é o mínimo do WCAG para componentes de UI
         }
@@ -720,7 +721,7 @@ mod tests {
     #[test]
     fn pressed_row_text_stays_readable() {
         for dark in [true, false] {
-            let r = xmbc_core::theme::roles("#6750A4", dark).unwrap();
+            let r = exoinput_core::theme::roles("#6750A4", dark).unwrap();
             for hi in [c32(r.highlight), DEFAULT_HIGHLIGHT] {
                 let row = c32(r.surface).lerp_to_gamma(hi, ROW_TINT);
                 assert!(contrast(c32(r.on_surface), row) >= 4.5, "dark={dark} hi={hi:?} ratio={}", contrast(c32(r.on_surface), row));
@@ -732,7 +733,7 @@ mod tests {
 
     #[test]
     fn opacity_makes_panels_translucent_but_popups_opaque() {
-        let r = xmbc_core::theme::roles("#6750A4", true).unwrap();
+        let r = exoinput_core::theme::roles("#6750A4", true).unwrap();
         let v = visuals(&r, true, 12, 0.6, false);
         assert!((v.panel_fill.a() as f32 - 153.0).abs() <= 1.0, "{}", v.panel_fill.a());
         assert_eq!(v.window_fill.a(), 255);                                              // menus e popups seguem opacos

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""E2E de "Block original mouse input": Left -> C com bloqueio (só C), sem bloqueio (Left e C), e o interruptor geral. Uso: python3 -u e2e_block.py <xmbc-bin>"""
+"""E2E de "Block original mouse input": Left -> C com bloqueio (só C), sem bloqueio (Left e C), e o interruptor geral. Uso: python3 -u e2e_block.py <exoinput-bin>"""
 import os, select, subprocess, sys, tempfile, time
 from evdev import UInput, InputDevice, ecodes as e, list_devices
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); import leds; leds.ensure_off()
@@ -10,8 +10,8 @@ r = []
 def check(nome, cond, extra=""): r.append(cond); print("PASS" if cond else "FAIL", nome, "" if cond else extra)
 def run(text):
     open(p := tempfile.mktemp(suffix=".toml"), "w").write(text)
-    d = subprocess.Popen([sys.argv[1], p], stderr=subprocess.DEVNULL, env=dict(os.environ, XMBC_SOCK=tempfile.mktemp(suffix=".sock"))); time.sleep(3.5)
-    out = next(InputDevice(q) for q in list_devices() if InputDevice(q).name == "xmbc virtual mouse")
+    d = subprocess.Popen([sys.argv[1], p], stderr=subprocess.DEVNULL, env=dict(os.environ, EXOINPUT_SOCK=tempfile.mktemp(suffix=".sock"))); time.sleep(3.5)
+    out = next(InputDevice(q) for q in list_devices() if InputDevice(q).name == "exoinput virtual mouse")
     def got(t=0.4):
         ev, end = [], time.time() + t
         while time.time() < end:

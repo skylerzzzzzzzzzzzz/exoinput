@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """E2E: cria um mouse falso via uinput, roda o daemon e checa os eventos reemitidos.
-Uso (na VM, usuário no grupo input): python3 e2e.py <xmbc-bin>"""
+Uso (na VM, usuário no grupo input): python3 e2e.py <exoinput-bin>"""
 import subprocess, sys, time, tempfile, select
 from evdev import UInput, InputDevice, ecodes as e, list_devices
 
@@ -23,7 +23,7 @@ fake = UInput({e.EV_KEY: [e.BTN_LEFT, e.BTN_RIGHT, e.BTN_MIDDLE, e.BTN_SIDE, e.B
 time.sleep(0.5)
 d = subprocess.Popen([sys.argv[1], f], stderr=subprocess.PIPE)
 time.sleep(2)
-out = next(InputDevice(p) for p in list_devices() if InputDevice(p).name == "xmbc virtual mouse")
+out = next(InputDevice(p) for p in list_devices() if InputDevice(p).name == "exoinput virtual mouse")
 
 def events():
     got = []

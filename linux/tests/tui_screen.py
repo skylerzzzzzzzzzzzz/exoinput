@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Roda a TUI num pty (com tela virtual pyte), aperta teclas e mostra a tela.
-Uso: python3 tui_screen.py <xmbc-tui> <config.toml> <HOME> [teclas...]
+Uso: python3 tui_screen.py <exoinput-tui> <config.toml> <HOME> [teclas...]
 Env: TUI_BG="Left,Right"  imprime a cor de fundo da linha de cada palavra; TUI_QUIET=1  só essas cores (sem a tela)."""
 import fcntl, os, pty, select, struct, sys, termios, time, pyte
 exe, cfg, home, keys = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]

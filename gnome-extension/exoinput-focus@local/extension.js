@@ -1,7 +1,7 @@
 import GLib from 'gi://GLib';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
-const FILE = `${GLib.getenv('XDG_RUNTIME_DIR')}/xmbc-focus.json`;
+const FILE = `${GLib.getenv('XDG_RUNTIME_DIR')}/exoinput-focus.json`;
 
 export default class XmbcFocus extends Extension {
     enable() {

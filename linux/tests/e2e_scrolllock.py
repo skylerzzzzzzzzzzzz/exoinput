@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""E2E do Scroll Lock: pausa o XMBC (modo padrão "all"), só os desativados voltam ("disabled"), nada ("off"), solta o que estava preso.
-Uso: python3 -u e2e_scrolllock.py <xmbc-bin>"""
+"""E2E do Scroll Lock: pausa o ExoInput (modo padrão "all"), só os desativados voltam ("disabled"), nada ("off"), solta o que estava preso.
+Uso: python3 -u e2e_scrolllock.py <exoinput-bin>"""
 import os, select, socket, subprocess, sys, tempfile, time
 from evdev import UInput, InputDevice, ecodes as e, list_devices
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); import leds; leds.ensure_off()
@@ -16,8 +16,8 @@ class D:
     def __init__(s, mode):
         s.cfg = tempfile.mktemp(suffix=".toml"); open(s.cfg, "w").write((f'scroll_lock = "{mode}"\n' if mode else "") + BASE)
         s.sock = tempfile.mktemp(suffix=".sock")
-        s.p = subprocess.Popen([sys.argv[1], s.cfg], stderr=subprocess.DEVNULL, env=dict(os.environ, XMBC_SOCK=s.sock)); time.sleep(3.5)
-        s.out = next(InputDevice(p) for p in list_devices() if InputDevice(p).name == "xmbc virtual mouse")
+        s.p = subprocess.Popen([sys.argv[1], s.cfg], stderr=subprocess.DEVNULL, env=dict(os.environ, EXOINPUT_SOCK=s.sock)); time.sleep(3.5)
+        s.out = next(InputDevice(p) for p in list_devices() if InputDevice(p).name == "exoinput virtual mouse")
         s.live = socket.socket(socket.AF_UNIX); s.live.connect(s.sock); s.live.setblocking(False)
         s.got(); s.lines()
     def got(s, t=0.35):
@@ -41,7 +41,7 @@ check("sem Scroll Lock: X1 vira clique direito", d.tap(e.BTN_SIDE) == [(R, 1), (
 check("sem Scroll Lock: X2 (desativado) não sai", d.tap(e.BTN_EXTRA) == [])
 d.lock(); ln = d.lines()
 check("Scroll Lock ligado: as telas recebem 'S 1'", ln == ["S 1"], ln)
-check("ligado: X1 passa como X1 (XMBC pausado)", d.tap(e.BTN_SIDE) == [(M, 1), (M, 0)])
+check("ligado: X1 passa como X1 (ExoInput pausado)", d.tap(e.BTN_SIDE) == [(M, 1), (M, 0)])
 check("ligado: X2 passa (nada é desativado)", d.tap(e.BTN_EXTRA) == [(e.BTN_EXTRA, 1), (e.BTN_EXTRA, 0)])
 d.lock(); ln = d.lines()
 check("desligado de novo: 'S 0'", ln == ["S 0"], ln)

@@ -205,7 +205,15 @@ pub struct Opts {
     #[serde(skip_serializing_if = "Option::is_none")] pub run_command: Option<String>,
 }
 impl Opts {
-    pub fn speed_factor(&self) -> f32 { self.mouse_speed.map_or(1.0, |v| v.clamp(1, 20) as f32 / 10.0) }
+    /// Curva do Windows (SPI_SETMOUSESPEED 1..20, sem "aprimorar precisão"), medida em exp_curve.py: o XMBC só liga esse valor.
+    /// 1=1/32, 2=1/16, 3=1/8, 4..10=(v-2)/8 (10 = 1,0), depois +0,25 por passo (20 = 3,5).
+    pub fn speed_factor(&self) -> f32 {
+        match self.mouse_speed.map_or(10, |v| v.clamp(1, 20)) {
+            1 => 1.0 / 32.0, 2 => 1.0 / 16.0, 3 => 0.125,
+            v @ 4..=10 => (v - 2) as f32 / 8.0,
+            v => 1.0 + (v - 10) as f32 * 0.25,
+        }
+    }
     pub fn ignore_ms(&self, horizontal: bool) -> Option<u32> { if horizontal { self.ignore_h_ms } else { self.ignore_v_ms } }
 }
 
@@ -214,6 +222,14 @@ impl Opts {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ProfileBy { #[default] Focus, Cursor }
+
+/// Renomeado de xmbc: se só existe a pasta antiga (`~/.config/xmbc`), ela vira `~/.config/exoinput` (config, tema e ui.toml vão juntos).
+/// Chamada no começo do daemon, da GUI e da TUI. Se as duas existem, não mexe em nada.
+pub fn migrate_old_config() {
+    let Some(h) = std::env::var_os("HOME") else { return };
+    let (old, new) = (std::path::Path::new(&h).join(".config/xmbc"), std::path::Path::new(&h).join(".config/exoinput"));
+    if old.is_dir() && !new.exists() && std::fs::rename(&old, &new).is_ok() { eprintln!("config movida: {} -> {}", old.display(), new.display()); }
+}
 
 fn yes() -> bool { true }
 fn is_true(b: &bool) -> bool { *b }
@@ -547,10 +563,13 @@ Middle = "PrevLayer"
         let mut c = Config::default();
         c.default.opts.mouse_speed = Some(5);
         let mut e = Engine::new(c);
-        assert_eq!(e.speed(), 0.5);
-        e.cfg.default.opts.mouse_speed = Some(40);                                  // fora da faixa: trava em 20 (2x)
-        assert_eq!(e.speed(), 2.0);
+        assert_eq!(e.speed(), 0.375);                                               // medido no Windows: 5 -> 0,375
+        e.cfg.default.opts.mouse_speed = Some(40);                                  // fora da faixa: trava em 20 (3,5x)
+        assert_eq!(e.speed(), 3.5);
         assert_eq!(Opts::default().speed_factor(), 1.0);
+        // a tabela inteira, igual a curve_out.txt (andou/enviado com 200 px)
+        let m = [0.03125, 0.0625, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 2.75, 3.0, 3.25, 3.5];
+        for (i, f) in m.iter().enumerate() { assert_eq!(Opts { mouse_speed: Some(i as u8 + 1), ..Default::default() }.speed_factor(), *f, "velocidade {}", i + 1); }
     }
 
     #[test]

@@ -1,14 +1,14 @@
 # Visual: `theme.toml`, matugen, transparência e blur
 
-O visual do xmbc (GUI e TUI) é configurado num arquivo escrito por você, no estilo do `alacritty.toml`:
-`~/.config/xmbc/theme.toml` (ou `$XDG_CONFIG_HOME/xmbc/theme.toml`). O app **nunca** sobrescreve esse arquivo.
+O visual do exoinput (GUI e TUI) é configurado num arquivo escrito por você, no estilo do `alacritty.toml`:
+`~/.config/exoinput/theme.toml` (ou `$XDG_CONFIG_HOME/exoinput/theme.toml`). O app **nunca** sobrescreve esse arquivo.
 O que o app grava sozinho (tema, claro/escuro, idioma) fica em `ui.toml`.
 O arquivo recarrega sozinho quando você salva; se você errar uma chave, aparece um ⚠ na barra do topo e o visual anterior continua.
 
 ## Exemplo completo
 
 ```toml
-import = ["~/.config/xmbc/colors.toml"]   # até 5 níveis; o arquivo principal vence os importados
+import = ["~/.config/exoinput/colors.toml"]   # até 5 níveis; o arquivo principal vence os importados
 
 [colors]                 # vale nos dois modos; papéis Material 3
 highlight = "#ffb86c"    # cor do botão apertado (padrão: o terciário do tema)
@@ -49,14 +49,14 @@ em segundo plano e usa as duas paletas (escura e clara) da mesma chamada, então
 Requer o `matugen` instalado. O wallpaper é achado no GNOME (`gsettings`), no swww e no KDE; fora disso, defina `[matugen] wallpaper`.
 
 Se você já roda o matugen a cada troca de wallpaper, use o template pronto em `packaging/matugen/`
-(`xmbc-colors.toml` + o trecho de `config.toml`): ele gera `~/.config/xmbc/colors.toml`, que o `theme.toml` importa.
+(`exoinput-colors.toml` + o trecho de `config.toml`): ele gera `~/.config/exoinput/colors.toml`, que o `theme.toml` importa.
 
 ## Transparência e blur
 
 - **Transparência**: `opacity < 1` deixa os painéis da GUI translúcidos. Na **TUI** o fundo deixa de ser pintado, então vale a transparência do **seu terminal**.
-- **Blur**: o app só pede janela transparente (o eframe não expõe o blur). Quem borra é o compositor. A janela tem `app_id = "xmbc"`.
-  - **Hyprland**: `windowrule = blur on, match:class ^xmbc$` (sintaxe nova) ou `windowrulev2 = blur, class:^(xmbc)$` (antiga); e `decoration.blur.enabled = true`.
-  - **KDE**: Configurações do Sistema → Regras de janela → classe `xmbc` → *Desfoque do fundo*.
+- **Blur**: o app só pede janela transparente (o eframe não expõe o blur). Quem borra é o compositor. A janela tem `app_id = "exoinput"`.
+  - **Hyprland**: `windowrule = blur on, match:class ^exoinput$` (sintaxe nova) ou `windowrulev2 = blur, class:^(exoinput)$` (antiga); e `decoration.blur.enabled = true`.
+  - **KDE**: Configurações do Sistema → Regras de janela → classe `exoinput` → *Desfoque do fundo*.
   - **TUI**: o blur é do terminal (kitty `background_blur`, Alacritty `window.blur`, ou a regra do compositor).
   - Estas regras **não foram testadas por nós**: veja o `PROGRESS.md`.
 

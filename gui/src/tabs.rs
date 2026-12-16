@@ -2,9 +2,9 @@
 //! O que um daemon evdev não consegue fazer aparece desabilitado, com dica, em vez de sumir: o usuário do XMBC vê onde estava.
 use eframe::egui::{self, Ui};
 use crate::note;
-use xmbc_core::edit;
-use xmbc_core::theme::Lang;
-use xmbc_core::Profile;
+use exoinput_core::edit;
+use exoinput_core::theme::Lang;
+use exoinput_core::Profile;
 
 /// Caixa desabilitada para o que ainda não existe no Linux.
 fn unsupported(ui: &mut Ui, label: &str, l: Lang) {

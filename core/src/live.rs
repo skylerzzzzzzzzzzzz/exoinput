@@ -3,7 +3,7 @@
 //!   `P <nome do perfil>`         perfil que casa com a janela atual
 //!   `S 1` | `S 0`               Scroll Lock ligado/desligado (só o estado da tecla, nunca teclas digitadas)
 //!   `R ok` | `R err`             o daemon recarregou o config.toml (sem detalhe do erro: ele pode citar o texto de uma macro; vai para o log)
-//! Só botões do mouse: nenhuma tecla passa por aqui. O socket é 0600 em `$XDG_RUNTIME_DIR` (ou `XMBC_SOCK`).
+//! Só botões do mouse: nenhuma tecla passa por aqui. O socket é 0600 em `$XDG_RUNTIME_DIR` (ou `EXOINPUT_SOCK`).
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 pub enum Live { Btn { b: String, down: bool, action: String }, Profile(String), Reload(bool), Lock(bool) }
 
 pub fn sock_path() -> PathBuf {
-    if let Some(p) = std::env::var_os("XMBC_SOCK").filter(|p| !p.is_empty()) { return p.into(); } // vazio = não definido
-    std::env::var_os("XDG_RUNTIME_DIR").map(|d| PathBuf::from(d).join("xmbc.sock")).unwrap_or_else(|| "/tmp/xmbc.sock".into())
+    if let Some(p) = std::env::var_os("EXOINPUT_SOCK").filter(|p| !p.is_empty()) { return p.into(); } // vazio = não definido
+    std::env::var_os("XDG_RUNTIME_DIR").map(|d| PathBuf::from(d).join("exoinput.sock")).unwrap_or_else(|| "/tmp/exoinput.sock".into())
 }
 
 impl Live {
@@ -146,9 +146,9 @@ mod tests {
     fn client_receives_lines_and_reconnects() {
         use std::io::Write;
         use std::os::unix::net::UnixListener;
-        let path = std::env::temp_dir().join(format!("xmbc-live-{}.sock", std::process::id()));
+        let path = std::env::temp_dir().join(format!("exoinput-live-{}.sock", std::process::id()));
         let _ = std::fs::remove_file(&path);
-        std::env::set_var("XMBC_SOCK", &path);
+        std::env::set_var("EXOINPUT_SOCK", &path);
         let srv = UnixListener::bind(&path).unwrap();
         let c = Client::start(|| {});
         let (mut s, _) = srv.accept().unwrap();

@@ -1,6 +1,0 @@
-{
-  "uuid": "xmbc-focus@local",
-  "name": "XMBC focus",
-  "description": "Escreve a janela em foco em $XDG_RUNTIME_DIR/xmbc-focus.json para o daemon xmbc (GNOME/Wayland não expõe isso de outro jeito).",
-  "shell-version": ["45", "46", "47", "48", "49"]
-}

@@ -1,5 +1,5 @@
 # Maintainer: local build. Uso: cd packaging/arch && makepkg -si
-pkgname=xmbc
+pkgname=exoinput
 pkgver=0.1.0
 pkgrel=1
 pkgdesc='X-Mouse Button Control clone: per-app mouse button remapping (X11 and Wayland)'
@@ -10,25 +10,25 @@ makedepends=(cargo)
 optdepends=('kdotool: per-app profiles on KDE Wayland (AUR)'
             'sway: per-app profiles on sway'
             'hyprland: per-app profiles on Hyprland'
-            'gnome-shell: per-app profiles on GNOME Wayland need the xmbc-focus extension')
-install=xmbc.install
+            'gnome-shell: per-app profiles on GNOME Wayland need the exoinput-focus extension')
+install=exoinput.install
 
 build() {
   cd "$startdir/../.."
-  cargo build --release -p xmbc-linux -p xmbc-gui -p xmbc-tui --target-dir "$srcdir/target"
+  cargo build --release -p exoinput-linux -p exoinput-gui -p exoinput-tui --target-dir "$srcdir/target"
 }
 
 package() {
   cd "$startdir/../.."
-  install -Dm755 "$srcdir/target/release/xmbc-linux" "$pkgdir/usr/bin/xmbc"
-  install -Dm755 "$srcdir/target/release/xmbc-gui" "$pkgdir/usr/bin/xmbc-gui"
-  install -Dm755 "$srcdir/target/release/xmbc-tui" "$pkgdir/usr/bin/xmbc-tui"
-  install -Dm644 packaging/xmbc.desktop "$pkgdir/usr/share/applications/xmbc.desktop"
-  install -Dm644 packaging/xmbc.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/xmbc.svg"
-  install -Dm644 packaging/matugen/xmbc-colors.toml "$pkgdir/usr/share/xmbc/matugen/xmbc-colors.toml"
-  install -Dm644 packaging/99-xmbc-uinput.rules "$pkgdir/usr/lib/udev/rules.d/99-xmbc-uinput.rules"
-  install -Dm644 packaging/xmbc-modules.conf "$pkgdir/usr/lib/modules-load.d/xmbc.conf"
-  install -Dm644 packaging/xmbc.service "$pkgdir/usr/lib/systemd/user/xmbc.service"
+  install -Dm755 "$srcdir/target/release/exoinput-linux" "$pkgdir/usr/bin/exoinput"
+  install -Dm755 "$srcdir/target/release/exoinput-gui" "$pkgdir/usr/bin/exoinput-gui"
+  install -Dm755 "$srcdir/target/release/exoinput-tui" "$pkgdir/usr/bin/exoinput-tui"
+  install -Dm644 packaging/exoinput.desktop "$pkgdir/usr/share/applications/exoinput.desktop"
+  install -Dm644 packaging/exoinput.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/exoinput.svg"
+  install -Dm644 packaging/matugen/exoinput-colors.toml "$pkgdir/usr/share/exoinput/matugen/exoinput-colors.toml"
+  install -Dm644 packaging/99-exoinput-uinput.rules "$pkgdir/usr/lib/udev/rules.d/99-exoinput-uinput.rules"
+  install -Dm644 packaging/exoinput-modules.conf "$pkgdir/usr/lib/modules-load.d/exoinput.conf"
+  install -Dm644 packaging/exoinput.service "$pkgdir/usr/lib/systemd/user/exoinput.service"
   install -d "$pkgdir/usr/share/gnome-shell/extensions"
-  cp -r gnome-extension/xmbc-focus@local "$pkgdir/usr/share/gnome-shell/extensions/"
+  cp -r gnome-extension/exoinput-focus@local "$pkgdir/usr/share/gnome-shell/extensions/"
 }

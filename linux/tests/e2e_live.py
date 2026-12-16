@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""E2E do clique ao vivo: o daemon publica os botões do mouse num socket Unix (core/src/live.rs). Uso: python3 e2e_live.py <xmbc-bin>"""
+"""E2E do clique ao vivo: o daemon publica os botões do mouse num socket Unix (core/src/live.rs). Uso: python3 e2e_live.py <exoinput-bin>"""
 import os, select, signal, socket, stat, subprocess, sys, tempfile, time
 from evdev import UInput, InputDevice, AbsInfo, ecodes as e, list_devices
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); import leds; leds.ensure_off()
@@ -14,7 +14,7 @@ time.sleep(0.5)
 
 LOGF = tempfile.mktemp(suffix=".log")
 def daemon():
-    p = subprocess.Popen([sys.argv[1], f], stderr=open(LOGF, "w"), env=dict(os.environ, XMBC_SOCK=SOCK)); time.sleep(3.5); return p
+    p = subprocess.Popen([sys.argv[1], f], stderr=open(LOGF, "w"), env=dict(os.environ, EXOINPUT_SOCK=SOCK)); time.sleep(3.5); return p
 def connect():
     s = socket.socket(socket.AF_UNIX); s.connect(SOCK); s.setblocking(False); return s
 def lines(s, t=0.5):
@@ -51,7 +51,7 @@ check("nenhuma linha vaza teclas: só mensagens B e P", all(x[:2] in ("B ", "P "
 # cliente travado: conecta e nunca lê. 7000 apertos ritmados = ~420 KB de linhas (o buffer do socket guarda uns 200 KB),
 # então o daemon TEM de encher o buffer dele, derrubá-lo e seguir; todos os eventos do mouse precisam continuar passando.
 stuck = connect()
-out = next(InputDevice(p) for p in list_devices() if InputDevice(p).name == "xmbc virtual mouse")
+out = next(InputDevice(p) for p in list_devices() if InputDevice(p).name == "exoinput virtual mouse")
 while select.select([out.fd], [], [], 0.05)[0]: list(out.read())   # read() é preguiçoso: tem de ser consumido
 N, seen, t0 = 7000, 0, time.time()
 for i in range(N):

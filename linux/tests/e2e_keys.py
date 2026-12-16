@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """E2E das teclas simuladas no formato do XMBC ({CTRL}A, {ALT}{F4}, {PRESS}ab{WAITMS100}{RELEASE}ba, {HOLDMS:50}r) e do formato antigo (ctrl+c).
-Uso: python3 -u e2e_keys.py <xmbc-bin>"""
+Uso: python3 -u e2e_keys.py <exoinput-bin>"""
 import os, select, subprocess, sys, tempfile, time
 from evdev import UInput, InputDevice, ecodes as e, list_devices
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); import leds; leds.ensure_off()
@@ -11,8 +11,8 @@ cfg = '[default]\nname = "Default"\n[[default.layers]]\n' + "".join(f'{b} = {{ K
 cfg += 'WheelUp = { Keys = { keys = "ctrl+shift+t" } }\nWheelDown = { Keys = { keys = "{WAITMS500}z" } }\n'
 open(path := tempfile.mktemp(suffix=".toml"), "w").write(cfg)
 fake = UInput({e.EV_KEY: [e.BTN_LEFT, *BTN.values()], e.EV_REL: [e.REL_X, e.REL_Y, e.REL_WHEEL]}, name="fake keys mouse"); time.sleep(0.5)
-d = subprocess.Popen([sys.argv[1], path], stderr=subprocess.DEVNULL, env=dict(os.environ, XMBC_SOCK=tempfile.mktemp(suffix=".sock"))); time.sleep(3.5)
-out = next(InputDevice(p) for p in list_devices() if InputDevice(p).name == "xmbc virtual mouse")
+d = subprocess.Popen([sys.argv[1], path], stderr=subprocess.DEVNULL, env=dict(os.environ, EXOINPUT_SOCK=tempfile.mktemp(suffix=".sock"))); time.sleep(3.5)
+out = next(InputDevice(p) for p in list_devices() if InputDevice(p).name == "exoinput virtual mouse")
 def name(c):
     n = e.KEY.get(c) or e.BTN.get(c)   # alguns códigos têm aliases (BTN_LEFT/BTN_MOUSE): vêm como lista
     return n[0] if isinstance(n, (list, tuple)) else n

@@ -1,3 +1,5 @@
+> **Renamed: xmbc-rs → ExoInput** (2026-12-15). Everything below written before that says "xmbc-rs", `xmbc`, `xmbc-gui`, `~/.config/xmbc`: read it as `exoinput`, `exoinput-gui`, `~/.config/exoinput`. "XMBC" on its own always means the real X-Mouse Button Control.
+
 # Progresso
 
 `[x]` = feito e testado · `[~]` = escrito, sem teste real · `[ ]` = falta
@@ -229,3 +231,13 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 - [ ] TUI has no key for the general switch (edit `pass_original` in the TOML)
 - [!] **E2E tests depend on the Scroll Lock LED**: a lit LED makes the daemon start paused and pass everything raw, which looks like a bug (it made 4 tests fail until I found it). Every e2e now runs `tests/leds.py`, which turns the LED off and prints a notice; `e2e_scrolllock` leaves it off
 - [~] `e2e_live` margin shrank: 12.6k-13.2k of 14000 events seen by the test (was ~13.9k). It passes (limit 90%), but the daemon now locks the engine once more per event for the Scroll Lock check, or the KDE session is just taking CPU. Not investigated. `e2e_chord` failed once under load and passed 4/4 on repeat
+
+## Rename to ExoInput
+- [x] Crates `exoinput-core/-linux/-gui/-tui`, binaries `exoinput`, `exoinput-gui`, `exoinput-tui`, service/unit, socket (`EXOINPUT_SOCK`), virtual devices (`exoinput virtual mouse/tablet`), config dir `~/.config/exoinput`, AppImage/PKGBUILD/matugen/GNOME extension (`exoinput-focus@local`). Real-XMBC references (docs, `tools/blackbox`, "padrão do XMBC") kept on purpose
+- [x] `migrate_old_config()` (daemon, GUI and TUI call it at start): if only `~/.config/xmbc` exists it is moved to `~/.config/exoinput`. **Happened for real on the KDE VM** (config, theme, ui.toml, profiles/ moved). Not covered by a unit test (needs HOME), so only seen once
+- [x] Names checked: USPTO and EUIPO eSearch (screenshots from the user: no results), Israel register, crates.io/AUR/npm/PyPI free. A search, not legal advice. Domain not checked
+- [~] The old systemd unit/binaries on machines that already had `xmbc` installed are not removed by the package. Local folder is still called `xmbc-rs`
+
+## Measured on the real XMBC (black box, only my own instance, no admin)
+- [x] **Mouse speed curve.** XMBC does not have its own curve: its *Speed* (1-20, the XML attribute) is written to the Windows pointer speed (checked: XML Speed=N -> SPI speed N). So the curve is Windows' with "enhance pointer precision" off, measured at every speed (`tools/blackbox/exp_curve.py`, 1 px x200, 100 px x1, 5 px x40 agree): 1=1/32, 2=1/16, 3=1/8, 4..10=(v-2)/8 (10 = 1.0), 11..20 = 1.0 + 0.25*(v-10) (20 = 3.5). Ours was linear v/10 (speed 1 = 0.1, real 0.03). Fixed in `Opts::speed_factor`, whole table asserted in a test
+- [!] Mistake caught: the first speed run (`exp_opts.py sys`) left Windows' *scroll lines* at 7 (was 3) because it kills the XMBC without letting it revert, and the rounds leaked state into each other, so its numbers are not used. I set lines back to 3 and checked. The harness restores speed and EPP but **not scroll lines**: fix before the next run

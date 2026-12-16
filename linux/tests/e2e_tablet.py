@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """E2E de ponteiro absoluto (tablet do QEMU/VM): a posição passa intacta por um tablet virtual, e os botões são remapeados como num mouse.
-Uso: python3 -u e2e_tablet.py <xmbc-bin>"""
+Uso: python3 -u e2e_tablet.py <exoinput-bin>"""
 import os, select, subprocess, sys, tempfile, time
 from evdev import UInput, InputDevice, AbsInfo, ecodes as e, list_devices
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); import leds; leds.ensure_off()
@@ -13,11 +13,11 @@ tab = UInput({e.EV_KEY: [e.BTN_LEFT, e.BTN_RIGHT, e.BTN_MIDDLE, e.BTN_SIDE, e.BT
 touch = UInput({e.EV_KEY: [e.BTN_LEFT, e.BTN_TOUCH], e.EV_ABS: [(e.ABS_X, AX(1000)), (e.ABS_Y, AX(1000))]}, name="fake touchscreen")
 time.sleep(0.5)
 log = tempfile.mktemp(suffix=".log")
-d = subprocess.Popen([sys.argv[1], cfg], stderr=open(log, "w"), env=dict(os.environ, XMBC_SOCK=tempfile.mktemp(suffix=".sock"))); time.sleep(3.5)
+d = subprocess.Popen([sys.argv[1], cfg], stderr=open(log, "w"), env=dict(os.environ, EXOINPUT_SOCK=tempfile.mktemp(suffix=".sock"))); time.sleep(3.5)
 dev = lambda n: next(InputDevice(p) for p in list_devices() if InputDevice(p).name == n)
-mouse = dev("xmbc virtual mouse")
+mouse = dev("exoinput virtual mouse")
 # numa VM o tablet real do QEMU também é espelhado: acha o NOSSO pelo limite do eixo Y (20000)
-vtab = next(d_ for d_ in map(InputDevice, list_devices()) if d_.name == "xmbc virtual tablet" and dict(d_.capabilities()[e.EV_ABS])[e.ABS_Y].max == 20000)
+vtab = next(d_ for d_ in map(InputDevice, list_devices()) if d_.name == "exoinput virtual tablet" and dict(d_.capabilities()[e.EV_ABS])[e.ABS_Y].max == 20000)
 
 def got(d_, t=0.4):
     ev, end = [], time.time() + t

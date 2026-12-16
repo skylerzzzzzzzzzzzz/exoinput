@@ -1,10 +1,10 @@
 #!/bin/sh
 # AppImage: sem argumento abre a GUI. `AppRun tui` abre a TUI, `AppRun daemon <config.toml>` roda o daemon.
 H="$(dirname "$(readlink -f "$0")")/usr/bin"
-CFG="${XDG_CONFIG_HOME:-$HOME/.config}/xmbc/config.toml"
+CFG="${XDG_CONFIG_HOME:-$HOME/.config}/exoinput/config.toml"
 case "$1" in
-  tui)    shift; [ $# -eq 0 ] && set -- "$CFG"; exec "$H/xmbc-tui" "$@" ;;
-  daemon) shift; [ $# -eq 0 ] && set -- "$CFG"; exec "$H/xmbc" "$@" ;;
+  tui)    shift; [ $# -eq 0 ] && set -- "$CFG"; exec "$H/exoinput-tui" "$@" ;;
+  daemon) shift; [ $# -eq 0 ] && set -- "$CFG"; exec "$H/exoinput" "$@" ;;
   gui)    shift ;;
 esac
-exec "$H/xmbc-gui" "$@"
+exec "$H/exoinput-gui" "$@"

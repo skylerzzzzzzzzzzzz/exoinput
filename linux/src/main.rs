@@ -7,11 +7,11 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::{thread, time::Duration};
-use xmbc_core::edit::describe;
-use xmbc_core::keyseq::{self, Step};
-use xmbc_core::live::Live;
-use xmbc_core::theme::Lang;
-use xmbc_core::*;
+use exoinput_core::edit::describe;
+use exoinput_core::keyseq::{self, Step};
+use exoinput_core::live::Live;
+use exoinput_core::theme::Lang;
+use exoinput_core::*;
 
 struct Shared { eng: Mutex<Engine>, out: Mutex<VirtualDevice>, repeat: Mutex<Option<Arc<AtomicBool>>>, hub: Arc<hub::Hub> }
 
@@ -149,7 +149,7 @@ fn wanted(d: &Device) -> bool {
 fn mirror_tablet(d: &Device) -> std::io::Result<VirtualDevice> {
     let mut keys = AttributeSet::<KeyCode>::new();
     [KeyCode::BTN_LEFT, KeyCode::BTN_RIGHT, KeyCode::BTN_MIDDLE].iter().for_each(|k| keys.insert(*k));
-    let mut b = VirtualDevice::builder()?.name("xmbc virtual tablet").with_keys(&keys)?;
+    let mut b = VirtualDevice::builder()?.name("exoinput virtual tablet").with_keys(&keys)?;
     for (axis, info) in d.get_absinfo()? { b = b.with_absolute_axis(&evdev::UinputAbsSetup::new(axis, info))?; }
     b.build()
 }
@@ -257,14 +257,15 @@ fn handle_device(mut dev: Device, sh: Arc<Shared>) {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let path = std::env::args().nth(1).ok_or("uso: xmbc <config.toml>")?;
+    exoinput_core::migrate_old_config();
+    let path = std::env::args().nth(1).ok_or("uso: exoinput <config.toml>")?;
     let cfg = Config::from_toml(&std::fs::read_to_string(&path)?)?;
 
     let mut keys = AttributeSet::<KeyCode>::new();
     (1..0x2ff).for_each(|c| keys.insert(KeyCode(c)));
     let mut rels = AttributeSet::<RelativeAxisCode>::new();
     [0, 1, 6, 8, 11, 12].iter().for_each(|c| rels.insert(RelativeAxisCode(*c)));
-    let out = VirtualDevice::builder()?.name("xmbc virtual mouse").with_keys(&keys)?.with_relative_axes(&rels)?.build()?;
+    let out = VirtualDevice::builder()?.name("exoinput virtual mouse").with_keys(&keys)?.with_relative_axes(&rels)?.build()?;
     let sh = Arc::new(Shared { eng: Mutex::new(Engine::new(cfg)), out: Mutex::new(out), repeat: Mutex::new(None), hub: hub::Hub::start() });
 
     let s2 = sh.clone();
@@ -311,12 +312,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     loop {
         for (p, d) in evdev::enumerate() {
             // teclado com Scroll Lock (nunca um dispositivo nosso): só observado
-            if d.supported_keys().is_some_and(|k| k.contains(KeyCode::KEY_SCROLLLOCK)) && !d.name().is_some_and(|n| n.contains("xmbc")) && !wanted(&d) && kbds.lock().unwrap().insert(p.clone()) {
+            if d.supported_keys().is_some_and(|k| k.contains(KeyCode::KEY_SCROLLLOCK)) && !d.name().is_some_and(|n| n.contains("exoinput")) && !wanted(&d) && kbds.lock().unwrap().insert(p.clone()) {
                 let (s, l, read) = (sh.clone(), kbds.clone(), first_kbd.swap(false, Ordering::Relaxed));
                 thread::spawn(move || { watch_scroll_lock(d, s, read); l.lock().unwrap().remove(&p); });
                 continue;
             }
-            if !wanted(&d) || d.name().is_some_and(|n| n.contains("xmbc")) { continue; }
+            if !wanted(&d) || d.name().is_some_and(|n| n.contains("exoinput")) { continue; }
             if !live.lock().unwrap().insert(p.clone()) { continue; }
             eprintln!("capturando {} ({:?})", d.name().unwrap_or("?"), p);
             let (s, l) = (sh.clone(), live.clone());

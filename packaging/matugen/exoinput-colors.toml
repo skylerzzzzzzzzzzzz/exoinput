@@ -1,6 +1,6 @@
-# Template do matugen para o xmbc. Gera ~/.config/xmbc/colors.toml, que o theme.toml importa:
-#   import = ["~/.config/xmbc/colors.toml"]
-# Os dois modos saem juntos, então o switch claro/escuro do xmbc continua funcionando.
+# Template do matugen para o exoinput. Gera ~/.config/exoinput/colors.toml, que o theme.toml importa:
+#   import = ["~/.config/exoinput/colors.toml"]
+# Os dois modos saem juntos, então o switch claro/escuro do exoinput continua funcionando.
 [colors.dark]
 primary = "{{colors.primary.dark.hex}}"
 on_primary = "{{colors.on_primary.dark.hex}}"

@@ -1,0 +1,6 @@
+{
+  "uuid": "exoinput-focus@local",
+  "name": "ExoInput focus",
+  "description": "Escreve a janela em foco em $XDG_RUNTIME_DIR/exoinput-focus.json para o daemon exoinput (GNOME/Wayland não expõe isso de outro jeito).",
+  "shell-version": ["45", "46", "47", "48", "49"]
+}

@@ -1,10 +1,10 @@
 [package]
-name = "xmbc-tui"
+name = "exoinput-tui"
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-xmbc-core = { path = "../core" }
+exoinput-core = { path = "../core" }
 ratatui = "0.29"
 crossterm = "0.28"
 toml = "0.8"

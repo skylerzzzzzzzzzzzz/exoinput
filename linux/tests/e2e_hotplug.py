@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """E2E de hotplug: o daemon sobe SEM mouse, o mouse aparece depois, some e volta; tem de capturar nas duas vezes.
-Uso: python3 e2e_hotplug.py <xmbc-bin>   (rodar sem outros mouses físicos além dos virtuais do teste)"""
+Uso: python3 e2e_hotplug.py <exoinput-bin>   (rodar sem outros mouses físicos além dos virtuais do teste)"""
 import subprocess, sys, time, tempfile, select
 from evdev import UInput, InputDevice, ecodes as e, list_devices
 
@@ -9,7 +9,7 @@ CAPS = {e.EV_KEY: [e.BTN_LEFT, e.BTN_EXTRA], e.EV_REL: [e.REL_X, e.REL_Y]}
 
 d = subprocess.Popen([sys.argv[1], f], stderr=subprocess.DEVNULL)
 time.sleep(2)
-out = next(InputDevice(p) for p in list_devices() if InputDevice(p).name == "xmbc virtual mouse")
+out = next(InputDevice(p) for p in list_devices() if InputDevice(p).name == "exoinput virtual mouse")
 
 def x2_remapped(mouse):
     mouse.write(e.EV_KEY, e.BTN_EXTRA, 1); mouse.syn(); mouse.write(e.EV_KEY, e.BTN_EXTRA, 0); mouse.syn()

@@ -1,9 +1,9 @@
-//! Servidor do socket de eventos ao vivo (ver `xmbc_core::live`). Falha ao abrir o socket nunca derruba o daemon.
+//! Servidor do socket de eventos ao vivo (ver `exoinput_core::live`). Falha ao abrir o socket nunca derruba o daemon.
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::{Arc, Mutex};
-use xmbc_core::live::{sock_path, Live};
+use exoinput_core::live::{sock_path, Live};
 
 pub struct Hub { clients: Mutex<Vec<UnixStream>>, profile: Mutex<String>, lock: Mutex<bool> }
 

@@ -1,10 +1,10 @@
 [Unit]
-Description=XMBC mouse button remapper
+Description=ExoInput input remapper
 After=graphical-session.target
 PartOf=graphical-session.target
 
 [Service]
-ExecStart=/usr/bin/xmbc %h/.config/xmbc/config.toml
+ExecStart=/usr/bin/exoinput %h/.config/exoinput/config.toml
 Restart=on-failure
 
 [Install]

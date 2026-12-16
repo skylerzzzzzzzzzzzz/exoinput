@@ -1,4 +1,4 @@
 # Acrescente ao ~/.config/matugen/config.toml (ajuste input_path para onde instalou o template):
-[templates.xmbc]
-input_path = '/usr/share/xmbc/matugen/xmbc-colors.toml'
-output_path = '~/.config/xmbc/colors.toml'
+[templates.exoinput]
+input_path = '/usr/share/exoinput/matugen/exoinput-colors.toml'
+output_path = '~/.config/exoinput/colors.toml'

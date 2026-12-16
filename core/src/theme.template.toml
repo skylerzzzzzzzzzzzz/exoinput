@@ -1,4 +1,4 @@
-# xmbc: visual customization (GUI and TUI). Saving this file reloads the app by itself.
+# exoinput: visual customization (GUI and TUI). Saving this file reloads the app by itself.
 # Themes (Material 3, GTK, Qt...) only change COLORS and the font. Layout lives here, and only here.
 # To use an example, delete the "#:" at the start of the line.
 

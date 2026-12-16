@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """E2E das abas Scrolling/Options: inverter/escalar roda, ignorar roda mapeada repetida, trocar botões, velocidade e comando ao ativar.
-Uso: python3 -u e2e_scroll.py <xmbc-bin>"""
+Uso: python3 -u e2e_scroll.py <exoinput-bin>"""
 import os, select, subprocess, sys, tempfile, time
 from evdev import UInput, InputDevice, ecodes as e, list_devices
 import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); import leds; leds.ensure_off()
@@ -14,7 +14,7 @@ lines = 6
 [default.opts]
 swap_buttons = true
 ignore_v_ms = 400
-mouse_speed = 5
+mouse_speed = 6
 run_command = "touch {MARK}"
 [[default.layers]]
 WheelUp = {{ Click = "Middle" }}
@@ -22,9 +22,9 @@ WheelUp = {{ Click = "Middle" }}
 open(cfg := tempfile.mktemp(suffix=".toml"), "w").write(CFG)
 fake = UInput({e.EV_KEY: [e.BTN_LEFT, e.BTN_RIGHT, e.BTN_MIDDLE], e.EV_REL: [e.REL_X, e.REL_Y, e.REL_WHEEL, e.REL_HWHEEL]}, name="fake scroll mouse")
 time.sleep(0.5)
-d = subprocess.Popen([sys.argv[1], cfg], stderr=subprocess.DEVNULL, env=dict(os.environ, XMBC_SOCK=tempfile.mktemp(suffix=".sock")))
+d = subprocess.Popen([sys.argv[1], cfg], stderr=subprocess.DEVNULL, env=dict(os.environ, EXOINPUT_SOCK=tempfile.mktemp(suffix=".sock")))
 time.sleep(3.5)
-out = next(InputDevice(p) for p in list_devices() if InputDevice(p).name == "xmbc virtual mouse")
+out = next(InputDevice(p) for p in list_devices() if InputDevice(p).name == "exoinput virtual mouse")
 
 def got(t=0.4):
     ev, end = [], time.time() + t
@@ -56,9 +56,9 @@ send(e.EV_KEY, e.BTN_RIGHT, 1); send(e.EV_KEY, e.BTN_RIGHT, 0)
 ev = got()
 check("... e o direito sai como esquerdo", ev == [(e.EV_KEY, e.BTN_LEFT, 1), (e.EV_KEY, e.BTN_LEFT, 0)], ev)
 
-send(e.EV_REL, e.REL_X, 10)                                                     # mouse_speed 5 = metade
+send(e.EV_REL, e.REL_X, 10)                                                     # mouse_speed 6 = 0,5 na curva do Windows
 ev = got()
-check("velocidade do mouse 5/10: movimento 10 sai 5", ev == [(e.EV_REL, e.REL_X, 5)], ev)
+check("velocidade do mouse 6 (x0,5): movimento 10 sai 5", ev == [(e.EV_REL, e.REL_X, 5)], ev)
 
 check("comando ao ativar o perfil rodou (arquivo criado)", os.path.exists(MARK))
 d.terminate(); d.wait()

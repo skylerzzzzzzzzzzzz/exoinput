@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=XMBC
-Comment=Per-app mouse button remapping (X-Mouse Button Control clone)
-Exec=xmbc-gui
-Icon=xmbc
-Categories=Settings;HardwareSettings;
-Terminal=false
-StartupWMClass=xmbc

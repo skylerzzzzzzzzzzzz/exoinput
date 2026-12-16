@@ -3,8 +3,8 @@
 //! shortcut: sem sombra (elevação) nos componentes; o egui 0.38 não tem blur de sombra barato, usar tom de cor no lugar.
 use eframe::egui::{self, Color32, FontFamily, FontId, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2};
 use std::sync::Arc;
-use xmbc_core::system::mix;
-use xmbc_core::theme::{Rgb, Roles};
+use exoinput_core::system::mix;
+use exoinput_core::theme::{Rgb, Roles};
 
 /// Codepoints do Material Icons (conferidos contra `assets/MaterialIcons-Regular.codepoints` nos testes).
 pub mod ic {
@@ -158,7 +158,7 @@ mod tests {
     #[test]
     fn component_text_is_readable_in_every_state() {
         for dark in [true, false] {
-            let r = xmbc_core::theme::roles("#6750A4", dark).unwrap();
+            let r = exoinput_core::theme::roles("#6750A4", dark).unwrap();
             let (on_s, on_p) = (c(r.on_surface), c(r.on_primary));
             for t in [0.2, 0.28] { // tonal normal e chip selecionado; +12% de estado pressionado
                 let bg = tonal(&r, t);

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """E2E das ações de mouse, com os cenários medidos no XMBC 2.20.5 (docs/xmbc-observed-behaviour.md, "Ações de mouse").
-X1 = Click Left (espelha), X2 = Wheel Up (repete), BTN_LEFT físico = Sticky Right, e o Held com Click como última ação. Uso: python3 e2e_mouse_actions.py <xmbc-bin>"""
+X1 = Click Left (espelha), X2 = Wheel Up (repete), BTN_LEFT físico = Sticky Right, e o Held com Click como última ação. Uso: python3 e2e_mouse_actions.py <exoinput-bin>"""
 import subprocess, sys, time, tempfile, select
 from evdev import UInput, InputDevice, ecodes as e, list_devices
 
@@ -22,7 +22,7 @@ time.sleep(0.5)
 def run(cfg, scenarios):
     open(f := tempfile.mktemp(suffix=".toml"), "w").write(cfg)
     d = subprocess.Popen([sys.argv[1], f], stderr=subprocess.DEVNULL); time.sleep(3.5)
-    out = next(InputDevice(p) for p in list_devices() if InputDevice(p).name == "xmbc virtual mouse")
+    out = next(InputDevice(p) for p in list_devices() if InputDevice(p).name == "exoinput virtual mouse")
     res = {}
     for nome, fn in scenarios:
         while select.select([out.fd], [], [], 0.05)[0]: out.read()

@@ -1,15 +1,15 @@
-//! Editor TUI do config TOML, com o mesmo layout da GUI. Uso: xmbc-tui <arquivo.toml>
-//! Visual: `~/.config/xmbc/theme.toml` (seção [tui], cores; recarrega sozinho). Clique ao vivo: socket do daemon.
+//! Editor TUI do config TOML, com o mesmo layout da GUI. Uso: exoinput-tui <arquivo.toml>
+//! Visual: `~/.config/exoinput/theme.toml` (seção [tui], cores; recarrega sozinho). Clique ao vivo: socket do daemon.
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use ratatui::{prelude::*, widgets::*};
 use std::time::{Duration, Instant};
-use xmbc_core::*;
+use exoinput_core::*;
 
 mod theme;
 use theme::{Lang, UiConfig};
-use xmbc_core::edit::{self, MatcherField, BTNS};
-use xmbc_core::live::{Client, Live, Pulses};
-use xmbc_core::look::Appearance;
+use exoinput_core::edit::{self, MatcherField, BTNS};
+use exoinput_core::live::{Client, Live, Pulses};
+use exoinput_core::look::Appearance;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Field { Value, Name, Matcher(MatcherField), Seed }
@@ -169,7 +169,7 @@ fn draw(f: &mut Frame, app: &mut App) {
     let hs = if app.err { st.error } else { st.base };
     let mut live = (if up { l.t("● ao vivo", "● live") } else { l.t("○ daemon desligado", "○ daemon off") }).to_string();
     if app.lock_on && app.cfg.scroll_lock != ScrollLock::Off {
-        live += if app.cfg.scroll_lock == ScrollLock::All { l.t(" · SCROLL LOCK: XMBC pausado", " · SCROLL LOCK: XMBC paused") } else { l.t(" · SCROLL LOCK: desativados voltam", " · SCROLL LOCK: disabled buttons back") };
+        live += if app.cfg.scroll_lock == ScrollLock::All { l.t(" · SCROLL LOCK: ExoInput pausado", " · SCROLL LOCK: ExoInput paused") } else { l.t(" · SCROLL LOCK: desativados voltam", " · SCROLL LOCK: disabled buttons back") };
     }
     f.render_widget(Paragraph::new(help).style(hs).wrap(Wrap { trim: true }).block(bordered(live)), foot);
     if app.settings {
@@ -224,7 +224,8 @@ fn draw(f: &mut Frame, app: &mut App) {
 }
 
 fn main() -> std::io::Result<()> {
-    let path = std::env::args().nth(1).unwrap_or_else(|| { eprintln!("uso: xmbc-tui <config.toml>"); std::process::exit(2) });
+    exoinput_core::migrate_old_config();
+    let path = std::env::args().nth(1).unwrap_or_else(|| { eprintln!("uso: exoinput-tui <config.toml>"); std::process::exit(2) });
     // arquivo inexistente = config vazia; arquivo inválido aborta para não sobrescrevê-lo ao salvar
     let cfg = match std::fs::read_to_string(&path) {
         Ok(s) => Config::from_toml(&s).unwrap_or_else(|e| { eprintln!("{path}: {e}"); std::process::exit(1) }),
@@ -255,7 +256,7 @@ mod tests {
     use super::*;
     use ratatui::backend::TestBackend;
     fn app() -> App {
-        std::env::set_var("XMBC_SOCK", "/nonexistent/xmbc-test.sock"); // não conecta no daemon de quem roda os testes (a tela diria "ao vivo")
+        std::env::set_var("EXOINPUT_SOCK", "/nonexistent/exoinput-test.sock"); // não conecta no daemon de quem roda os testes (a tela diria "ao vivo")
         let mut a = App::new(Config::default(), "x".into());
         a.ui = UiConfig { lang: Lang::Pt, ..UiConfig::default() };
         a.ap = Appearance::with_path(None);   // não lê o theme.toml de quem roda os testes

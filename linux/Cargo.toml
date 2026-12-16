@@ -1,9 +1,9 @@
 [package]
-name = "xmbc-linux"
+name = "exoinput-linux"
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-xmbc-core = { path = "../core" }
+exoinput-core = { path = "../core" }
 evdev = "0.13"
 serde_json = "1"

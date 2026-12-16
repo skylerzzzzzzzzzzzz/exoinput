@@ -29,34 +29,48 @@ const ROW_TINT: f32 = 0.28;
 /// Papéis M3 -> Visuals do egui: botões tonais, cantos arredondados; `opacity` < 1 deixa os painéis translúcidos.
 /// `neutral` (temas GTK/Qt): botões em cinza do sistema, como no libadwaita/Breeze, em vez de tingidos com a cor de destaque (M3).
 /// `adwaita` (GTK -> Adwaita): seleção em pílula cinza (não azul chapada) e linhas/bordas bem mais claras, como no libadwaita.
-fn visuals(r: &Roles, dark: bool, radius: u8, opacity: f32, neutral: bool, adwaita: bool) -> egui::Visuals {
+/// `style`/`style_rad`: application style Qt lido do kdeglobals (Darkly/Breeze/Fusion/Windows), medido na VM com o KCM real
+/// em cada estilo (janela 34,34,34): Darkly/Breeze = pílula cheia ~7% sem borda (raio 9/5); Fusion = 13%, raio 3, borda 1px 15%;
+/// Windows 9x = quadrado (raio 0), 7%, borda/bevel 1px 15%; Darkly = aba ligada em pílula cinza (não destaque).
+fn visuals(r: &Roles, dark: bool, radius: u8, opacity: f32, neutral: bool, adwaita: bool, style: exoinput_core::system::Style, style_rad: u8) -> egui::Visuals {
+    use exoinput_core::system::Style;
     let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
     let (primary, on_primary, on_surface, outline) = (c32(r.primary), c32(r.on_primary), c32(r.on_surface), c32(r.outline));
     let mixc = exoinput_core::system::mix;
+    let qt = if neutral && !adwaita { style } else { Style::Other };
+    // (raio do widget, preenchimento repouso/hover/apertado, largura da borda, cor da borda, entrada preenchida (>=0) ou lisa, seleção cinza?)
+    let (wrad, a0, a1, a2, bw, border, entry_fill, sel_grey) = match qt {
+        Style::Darkly => (style_rad.min(9), 0.07, 0.11, 0.17, 0.0, c32(mixc(r.surface, r.on_surface, 0.15)), 0.07, true),
+        Style::Breeze => (5, 0.07, 0.11, 0.17, 0.0, c32(mixc(r.surface, r.on_surface, 0.15)), 0.07, false),
+        Style::Fusion => (3, 0.13, 0.21, 0.09, 1.0, c32(mixc(r.surface, r.on_surface, 0.15)), -1.0, false),
+        Style::Windows => (0, 0.07, 0.11, 0.04, 1.0, c32(mixc(r.surface, r.on_surface, 0.15)), -1.0, false),
+        Style::Other if adwaita => (radius.min(9), 0.08, 0.12, 0.24, 1.0, c32(r.outline), 0.10, true),
+        Style::Other if neutral => (radius.min(9), 0.09, 0.126, 0.162, 1.0, outline, -1.0, false),
+        Style::Other => (radius, 0.0, 0.08, 0.16, 1.0, outline, -1.0, false),
+    };
     // Adwaita: borda de controle = @borders (RGB(0 0 6/15%)); separadores/cartões ainda mais claros (cartão do libadwaita quase não tem borda)
-    let (line, ctrl) = if adwaita { (c32(mixc(r.outline, r.surface, 0.55)), c32(r.outline)) } else { (c32(mixc(r.outline, r.surface, 0.62)), c32(mixc(r.outline, r.surface, 0.38))) };
+    let line = if adwaita || qt != Style::Other { c32(mixc(r.outline, r.surface, 0.55)) } else { c32(mixc(r.outline, r.surface, 0.62)) };
     v.panel_fill = c32(r.surface).gamma_multiply(opacity);
     v.window_fill = c32(r.surface_container);
-    v.extreme_bg_color = if adwaita { c32(mixc(r.surface_container, r.on_surface, 0.10)) } else { c32(r.surface_container) }; // Adwaita entry = currentColor 10%
+    v.extreme_bg_color = if entry_fill >= 0.0 { c32(mixc(r.surface_container, r.on_surface, entry_fill)) } else { c32(r.surface_container) }; // Adwaita/Darkly/Breeze: entrada preenchida; Fusion/Windows/M3: campo liso com borda
     v.faint_bg_color = c32(r.surface_container);
     v.error_fg_color = c32(r.error);
-    v.selection.bg_fill = if adwaita { c32(mixc(r.surface_container, r.on_surface, 0.24)) } else { primary }; // botão ligado do Adwaita 1.10 = currentColor 30% (x 80% de alfa)
-    v.selection.stroke.color = if adwaita { on_surface } else { on_primary };
+    v.selection.bg_fill = if sel_grey { c32(mixc(r.surface_container, r.on_surface, if qt == Style::Darkly { 0.13 } else { 0.24 })) } else { primary }; // Darkly/Adwaita: pílula cinza; M3/Fusion/Windows/Breeze: destaque
+    v.selection.stroke.color = if sel_grey { on_surface } else { on_primary };
     v.window_corner_radius = egui::CornerRadius::same(radius);
-    let rad = egui::CornerRadius::same(if neutral { radius.min(9) } else { radius }); // GTK/Qt: botões menos redondos que o M3 (Adwaita: 9)
+    let rad = egui::CornerRadius::same(wrad);
 
     let w = &mut v.widgets;
-    w.noninteractive.bg_stroke.color = if adwaita { line } else if neutral { outline } else { c32(r.outline_variant) }; // M3: linhas/cartões com contorno suave
+    w.noninteractive.bg_stroke.color = if adwaita || qt != Style::Other { line } else if neutral { outline } else { c32(r.outline_variant) }; // GTK/Qt instalado mantém outline; Adwaita/estilos Qt usam linha suave
     w.noninteractive.fg_stroke.color = on_surface;
     for s in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] { s.corner_radius = rad; }
-    // contorno fino: sem ele a caixa desligada de um checkbox some no fundo (visto no tema Qt claro)
-    for s in [&mut w.inactive, &mut w.hovered] { s.bg_stroke = egui::Stroke::new(1.0, if adwaita { ctrl } else { outline }); }
+    // contorno dos controles: 1px (ou 0 nos estilos de pílula cheia); sem ele a caixa desligada de um checkbox some no fundo
+    for s in [&mut w.inactive, &mut w.hovered] { s.bg_stroke = egui::Stroke::new(bw, border); }
     w.noninteractive.corner_radius = rad;
     // Botões "tonais" do M3 = secondary-container (texto on_secondary_container) com camada de estado; nos GTK/Qt ficam em cinza do sistema.
     // O egui usa fg_stroke de `inactive` também para texto solto (abas, menus, checkbox), então tem de contrastar com a superfície.
     let tonal = |t: f32| if neutral { c32(r.surface_container).lerp_to_gamma(on_surface, t) } else { c32(r.secondary_container).lerp_to_gamma(c32(r.on_secondary_container), t) };
-    // fundo dos botões: M3 = secondary-container; Adwaita 1.10 = currentColor 10% (hover 15%, apertado 30%); outros neutros = cinza do tema
-    let (a0, a1, a2) = if adwaita { (0.08, 0.12, 0.24) } else if neutral { (0.09, 0.126, 0.162) } else { (0.0, 0.08, 0.16) };
+    // fundo dos botões: M3 = secondary-container; Adwaita 1.10 = currentColor 10% (hover 15%, apertado 30%); Qt = tokens do app style; outros neutros = cinza do tema
     for (s, a) in [(&mut w.inactive, a0), (&mut w.hovered, a1), (&mut w.active, a2), (&mut w.open, a0)] {
         s.weak_bg_fill = tonal(a); s.bg_fill = s.weak_bg_fill; s.fg_stroke.color = on_surface;
     }
@@ -304,8 +318,9 @@ impl App {
         let dark = self.ap.dark;
         // cantos: theme.toml; nos temas do sistema vale o raio do tema (botões até 9; janela/popups). Adwaita 1.10: janela/popover 15, botão 9, cartão 12.
         let rad = if adw { 15 } else if self.ui.theme.is_system() { self.ap.radius().unwrap_or(l.window.radius).max(12) } else { l.window.radius };
+        let style = if self.ui.theme == ThemeKind::Qt && self.ui.qt_source == QtSource::Kde { self.ap.style() } else { exoinput_core::system::Style::Other };
         let v = match &self.ap.roles {
-            Some(r) => visuals(r, dark, rad, l.window.opacity, self.ui.theme.is_system(), adw),
+            Some(r) => visuals(r, dark, rad, l.window.opacity, self.ui.theme.is_system(), adw, style, self.ap.radius().unwrap_or(9)),
             None => plain_visuals(dark, rad, l.window.opacity),
         };
         let theme = if dark { egui::Theme::Dark } else { egui::Theme::Light };
@@ -668,9 +683,12 @@ impl eframe::App for App {
                 Some(r) => (m3::pill(ui, r, Some(m3::ic::CHECK), save_t, true).on_hover_text(l.t("Salva e o daemon passa a usar já", "Saves, and the daemon starts using it right away")).clicked(), m3::pill(ui, r, Some(m3::ic::LOAD), load_t, false).clicked(),
                     m3::pill(ui, r, Some(m3::ic::SETTINGS), "", false).on_hover_text(set_t).clicked()),
                 None => {
-                    // GTK/Adwaita: ação sugerida = botão cheio na cor de destaque (como no libadwaita); nos outros, botão normal
-                    let sb = match (&self.ap.roles, self.ui.theme == ThemeKind::Gtk) {
-                        (Some(r), true) => egui::Button::new(egui::RichText::new(save_t).color(c32(r.on_primary))).fill(c32(r.primary)).stroke(egui::Stroke::NONE),
+                    // GTK/Adwaita: ação sugerida = botão cheio na cor de destaque; no Qt/KDE: Breeze tinge o botão "default" (medido),
+                    // Fusion dá contorno de foco; Darkly e Windows 9x deixam o botão normal (medido no KCM).
+                    let sb = match (&self.ap.roles, self.ui.theme, self.ap.style(), self.ui.qt_source) {
+                        (Some(r), ThemeKind::Gtk, _, _) => egui::Button::new(egui::RichText::new(save_t).color(c32(r.on_primary))).fill(c32(r.primary)).stroke(egui::Stroke::NONE),
+                        (Some(r), ThemeKind::Qt, exoinput_core::system::Style::Breeze, QtSource::Kde) => egui::Button::new(save_t).fill(c32(exoinput_core::system::mix(r.surface, r.primary, 0.27))),
+                        (Some(r), ThemeKind::Qt, exoinput_core::system::Style::Fusion, QtSource::Kde) => egui::Button::new(save_t).stroke(egui::Stroke::new(1.0, c32(r.primary))),
                         _ => egui::Button::new(save_t),
                     };
                     (ui.add(sb).on_hover_text(l.t("Salva e o daemon passa a usar já", "Saves, and the daemon starts using it right away")).clicked(), ui.button(load_t).clicked(), ui.button("⚙").on_hover_text(set_t).clicked())
@@ -802,7 +820,7 @@ mod tests {
     fn m3_visuals() {
         for neutral in [false, true] { for dark in [true, false] {
             let r = exoinput_core::theme::roles("#6750A4", dark).unwrap();
-            let v = visuals(&r, dark, 12, 1.0, neutral, false);
+            let v = visuals(&r, dark, 12, 1.0, neutral, false, exoinput_core::system::Style::Other, 9);
             assert_eq!(v.panel_fill, c32(r.surface));
             assert_eq!(v.window_corner_radius, egui::CornerRadius::same(12));
             let w = &v.widgets;
@@ -821,7 +839,7 @@ mod tests {
     fn unchecked_checkbox_outline_is_visible() {
         for dark in [true, false] {
             let r = exoinput_core::theme::roles("#6750A4", dark).unwrap();
-            let v = visuals(&r, dark, 12, 1.0, false, false);
+            let v = visuals(&r, dark, 12, 1.0, false, false, exoinput_core::system::Style::Other, 9);
             assert!(contrast(v.widgets.inactive.bg_stroke.color, v.panel_fill) >= 3.0, "dark={dark}"); // 3:1 é o mínimo do WCAG para componentes de UI
         }
     }
@@ -841,11 +859,29 @@ mod tests {
 
     /// Adwaita: seleção é pílula cinza (não a cor primária chapada) e o texto continua legível; linhas/cartões mais claros que os controles.
     #[test]
+    fn qt_application_styles_drive_widget_geometry() {
+        use exoinput_core::system::Style;
+        let r = exoinput_core::theme::roles("#6750A4", true).unwrap();
+        let v = |st| visuals(&r, true, 12, 1.0, true, false, st, 9);
+        let (d, b, f, w) = (v(Style::Darkly), v(Style::Breeze), v(Style::Fusion), v(Style::Windows));
+        assert_eq!(d.widgets.inactive.corner_radius, egui::CornerRadius::same(9));
+        assert_eq!(b.widgets.inactive.corner_radius, egui::CornerRadius::same(5));
+        assert_eq!(f.widgets.inactive.corner_radius, egui::CornerRadius::same(3));
+        assert_eq!(w.widgets.inactive.corner_radius, egui::CornerRadius::same(0));
+        assert_eq!(d.widgets.inactive.bg_stroke.width, 0.0);
+        assert_eq!(f.widgets.inactive.bg_stroke.width, 1.0);
+        assert_eq!(w.widgets.inactive.bg_stroke.width, 1.0);
+        assert_ne!(d.selection.bg_fill, c32(r.primary)); // Darkly: aba ligada é pílula cinza, não destaque
+        assert_eq!(f.selection.bg_fill, c32(r.primary)); // Fusion/Windows/Breeze: seleção no destaque
+        assert_ne!(d.widgets.inactive.weak_bg_fill, f.widgets.inactive.weak_bg_fill);
+    }
+
+    #[test]
     fn adwaita_selection_is_a_grey_pill() {
         for dark in [true, false] {
             let r = exoinput_core::theme::roles("#6750A4", dark).unwrap();
-            let v = visuals(&r, dark, 12, 1.0, true, true);
-            let plain = visuals(&r, dark, 12, 1.0, true, false);
+            let v = visuals(&r, dark, 12, 1.0, true, true, exoinput_core::system::Style::Other, 9);
+            let plain = visuals(&r, dark, 12, 1.0, true, false, exoinput_core::system::Style::Other, 9);
             assert_ne!(v.selection.bg_fill, plain.selection.bg_fill, "dark={dark}");
             assert!(contrast(v.selection.stroke.color, v.selection.bg_fill) >= 4.5, "seleção ilegível dark={dark}");
             assert!(contrast(v.widgets.noninteractive.bg_stroke.color, v.panel_fill) < contrast(plain.widgets.noninteractive.bg_stroke.color, plain.panel_fill), "linhas mais claras dark={dark}");
@@ -855,7 +891,7 @@ mod tests {
     #[test]
     fn opacity_makes_panels_translucent_but_popups_opaque() {
         let r = exoinput_core::theme::roles("#6750A4", true).unwrap();
-        let v = visuals(&r, true, 12, 0.6, false, false);
+        let v = visuals(&r, true, 12, 0.6, false, false, exoinput_core::system::Style::Other, 9);
         assert!((v.panel_fill.a() as f32 - 153.0).abs() <= 1.0, "{}", v.panel_fill.a());
         assert_eq!(v.window_fill.a(), 255);                                              // menus e popups seguem opacos
         assert_eq!(plain_visuals(true, 12, 1.0).panel_fill.a(), 255);

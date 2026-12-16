@@ -72,3 +72,20 @@ Em ⚙ Configurações há cinco temas: **Default**, **Material 3**, **Matugen**
 
 ## A TUI é um subtema
 GUI e TUI compartilham o mesmo tema (`ui.toml`): escolher Material 3, Matugen, GTK ou Qt muda as cores das duas, e nos temas GTK/Qt o claro/escuro também vem do sistema. A diferença é só o que um terminal não tem: **a fonte é sempre a do seu terminal** (Roboto, ícones e componentes do M3 são só da GUI), e a transparência/blur é do terminal. Na TUI, `t` troca o tema (em Configurações, `s`), `m` o claro/escuro e `u` o subtema. O visual da TUI segue o btop++: título e colchetes `┐Título┌` na cor primária em negrito dentro da borda (`[tui] border` = rounded/plain/double/thick), cabeçalho da tabela em destaque, linha selecionada com fundo primário, teclas do rodapé em destaque e o aviso de pausa na cor de erro.
+
+## Qt/KDE: o visual segue o application style do KDE
+
+No `Qt / KDE -> Applied KDE` o app lê o `[KDE] widgetStyle` do `kdeglobals` e aplica um preset de geometria/bordas medido
+em apps Qt reais na VM (KCM do KDE com cada estilo, janela `34,34,34`):
+
+| widgetStyle | raio | fundo do botão (repouso/hover/apertado) | borda | seleção (abas/chips) | botão "Aplicar" |
+|---|---|---|---|---|---|
+| **Darkly** | `darklyrc [Common] CornerRadius` (padrão 9; 1–16) | 7% / 11% / 17% | nenhuma | pílula cinza | normal |
+| **Breeze** | 5 | 7% / 11% / 17% | nenhuma | destaque | tingido de azul (botão default do Breeze) |
+| **Fusion** | 3 | 13% / 21% / 9% | 1px, 15% do fg | destaque | contorno azul |
+| **Windows (MS 9x)** | 0 (quadrado) | 7% / 11% / 4% | 1px/bevel, 15% | destaque | normal (quadrado) |
+| outro / ausente | 9 (cap) | 9% / 12,6% / 16,2% | outline do esquema | destaque | normal |
+
+- Entrada de texto: preenchida em ~7% no Darkly/Breeze; lisa com borda no Fusion/Windows (como o QLineEdit de cada estilo).
+- Limites (`shortcut`): é uma releitura em egui, não o QStyle. O gradiente do botão do Fusion e o bevel duplo do Windows 9x viram 1px de borda; combos seguem sem contorno (pedido anterior: "No Change" sem borda) mesmo no Fusion/Windows; `Installed Qt` (qt6ct/qt5ct) não tem `widgetStyle` e fica no preset neutro.
+- Teste: `qt_application_styles_drive_widget_geometry` (GUI) e `qt_widget_style_comes_from_kdeglobals` (core); visto na VM trocando o estilo com o app aberto (as cores/raio/borda mudam em até 3 s).

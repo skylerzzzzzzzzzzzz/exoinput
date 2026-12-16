@@ -324,3 +324,14 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 - [x] Um app Qt novo de verdade carrega Darkly: Dolphin aberto na sessão tem `darkly6.so` em 5 mapas de `/proc/<pid>/maps`.
 - [x] ExoInput testando o modo Qt/KDE: `ui.toml` com `theme = "qt"` e `qt_source = "kde"`; Settings mostra "colors, font and light/dark come from the system: KDE Darkly" e os chips `Qt / KDE` + `Applied KDE`; janela lê o esquema Darkly (34,34,34) com acento azul do Darkly, combos sem borda e título na decoração Darkly. Visto na VM (print dk2).
 - [~] "Installed Qt" (paleta do qt6ct/qt5ct) continua sem paleta configurada na VM; só o "KDE aplicado" foi testado com Darkly. Geometria/raio do Qt segue o `theme.toml` (o kdeglobals não guarda raio).
+
+## Qt/KDE segue o application style do KDE (feedback do usuário: "só as cores batem com o Darkly; botões e bordas nada a ver")
+- [x] `kdeglobals [KDE] widgetStyle` agora é lido (`system::Style`: Darkly/Breeze/Fusion/Windows/Other) e vai pro `Sys.style`; no Darkly o raio vem do `darklyrc [Common] CornerRadius` (padrão 9 do darkly.kcfg, clamp 1..16); `Appearance::style()`.
+- [x] Tokens medidos em KCM reais na VM (lição: `kcmshell6` via ssh sem o env da sessão cai no Fusion claro — exportar `systemctl --user show-environment`; e `plasma-apply-colorscheme` só reescreve `[Colors:*]` do kdeglobals quando troca de esquema, então BreezeLight→Darkly) e conferidos no app aberto trocando `widgetStyle`:
+  - **Darkly**: raio 9, preenchimento ~7% sem borda, seleção/aba em pílula cinza (não azul), Aplicar normal — bate com o KCM do Darkly.
+  - **Breeze**: raio 5, sem borda, seleção no destaque, Aplicar tingido de azul (botão default do Breeze, medido 32,64,82).
+  - **Fusion**: raio 3, preenchimento 13%, borda 1px a 15% do fg, seleção no destaque, Aplicar com contorno azul.
+  - **Windows (MS 9x)**: raio 0 (quadrado), 7%, borda/bevel 1px, seleção quadrada.
+- [x] `visuals()` ganhou `style` + `style_rad`; cartões/separadores no Qt usam linha suave (`mix(outline, surface, 0.55)`) em vez do `outline` forte; DARKLY entries preenchidas, Fusion/Windows lisas com borda. Testes: core 79, GUI 12, linux 2, TUI 10; visto o montante Darkly/Breeze/Fusion/Windows na VM (mensagem com montagem).
+- [x] `docs/look.md`: tabela dos presets e limites.
+- [~] Limites: gradiente do Fusion e bevel duplo do Windows viram 1px de borda; combos continuam sem contorno (pedido anterior) mesmo nesses estilos; `Installed Qt` (qt6ct) não tem widgetStyle e fica no preset neutro; checkbox marcado no Darkly ainda usa a seleção cinza (o Qt pinta de azul).

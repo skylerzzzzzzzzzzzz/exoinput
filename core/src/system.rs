@@ -7,6 +7,20 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// Application style Qt aplicado no KDE (`kdeglobals` `[KDE] widgetStyle`). A GUI usa isso pra geometria/bordas.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Style { #[default] Other, Darkly, Breeze, Fusion, Windows }
+impl Style {
+    pub fn from_key(s: &str) -> Self {
+        let s = s.trim().to_ascii_lowercase();
+        if s.starts_with("darkly") || s.starts_with("lightly") { Self::Darkly }
+        else if s.starts_with("breeze") { Self::Breeze }
+        else if s.starts_with("fusion") { Self::Fusion }
+        else if s.contains("windows") || s.contains("win9") { Self::Windows }
+        else { Self::Other }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sys {
     pub roles: Roles,
@@ -18,6 +32,8 @@ pub struct Sys {
     pub origin: Msg,
     /// Canto do tema do sistema em px (None = o tema não declara).
     pub radius: Option<u8>,
+    /// Application style Qt (só faz sentido com `qt_source = kde`; senão Other).
+    pub style: Style,
 }
 
 pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
@@ -133,7 +149,7 @@ fn gtk_dark(cfg: &Path, theme: &str) -> Option<bool> {
 /// Padrão do libadwaita como tema: paleta (esquema/destaque do sistema), fonte e raio do GNOME.
 fn adwaita_sys(dark: Option<bool>, accent: Option<Rgb>) -> Sys {
     let (roles, dark) = gtk_roles(&HashMap::new(), dark, accent);
-    Sys { roles, dark, font: Some(("Adwaita Sans".into(), px(11.0))), origin: Msg::raw("Adwaita (GNOME)"), radius: Some(9) }
+    Sys { roles, dark, font: Some(("Adwaita Sans".into(), px(11.0))), origin: Msg::raw("Adwaita (GNOME)"), radius: Some(9), style: Style::Other }
 }
 
 /// `border-radius: Npx` de uma regra cujo seletor começa com `button` (`button`, `button:hover`...); a última regra do texto vence.
@@ -169,7 +185,7 @@ pub fn gtk(source: GtkSource, dark: Option<bool>) -> Result<Sys, Msg> {
     let font = gsettings("font-name").or_else(|| gtk_ini(&cfg, "gtk-font-name")).and_then(|f| parse_gtk_font(&f));
     let gname = if theme.is_empty() { "Adwaita".to_string() } else { theme.clone() };
     let origin = if used.is_empty() { Msg::new(format!("GTK {gname} (padrão do libadwaita)"), format!("GTK {gname} (libadwaita defaults)")) } else { Msg::raw(format!("GTK {gname} ({})", used.join(", "))) };
-    Ok(Sys { roles, dark, font, origin, radius })
+    Ok(Sys { roles, dark, font, origin, radius, style: Style::Other })
 }
 
 // ---------- Qt ----------
@@ -215,9 +231,10 @@ pub fn qt_from_kde(k: &HashMap<String, HashMap<String, String>>) -> Option<Sys> 
     };
     let font = k.get("General").and_then(|g| g.get("font")).and_then(|f| parse_qt_font(f));
     let scheme = k.get("General").and_then(|g| g.get("ColorScheme")).map_or("", |s| s.as_str());
+    let style = k.get("KDE").and_then(|g| g.get("widgetStyle")).map_or(Style::Other, |s| Style::from_key(s));
     Some(Sys { dark: lum(surface) < 0.18, roles, font, origin: Msg::raw(format!("KDE {scheme}")),
-        // shortcut: kdeglobals não guarda o raio do tema; None até haver fonte (kwinrc/KDecoration)
-        radius: None })
+        // shortcut: kdeglobals não guarda o raio do tema; None até haver fonte (kwinrc/KDecoration); Darkly pega do darklyrc em `qt`
+        radius: None, style })
 }
 
 /// qt6ct/qt5ct: `custom_palette=true` + `color_scheme_path` apontando para um .conf cuja `active_colors` segue a ordem de QPalette::ColorRole.
@@ -237,7 +254,7 @@ pub fn qt_from_qtct(conf: &HashMap<String, HashMap<String, String>>, scheme: &st
     let font = conf.get("Fonts").and_then(|f| f.get("general")).and_then(|f| parse_qt_font(f));
     Some(Sys { dark: lum(surface) < 0.18, roles, font, origin: Msg::raw("qt6ct/qt5ct"),
         // shortcut: qt6ct/qt5ct também não guarda raio; None
-        radius: None })
+        radius: None, style: Style::Other })
 }
 
 /// Paleta Qt conforme a fonte escolhida, a partir do conteúdo já lido (`kde` = kdeglobals; `qtct` = pares conf/esquema do qt6ct/qt5ct).
@@ -262,7 +279,13 @@ pub fn qt(source: QtSource) -> Result<Sys, Msg> {
             }
         }
     }
-    qt_pick(source, kde.as_deref(), &qtct)
+    let mut s = qt_pick(source, kde.as_deref(), &qtct)?;
+    if source == QtSource::Kde && s.style == Style::Darkly {
+        // raio do Darkly: darklyrc [Common] CornerRadius (padrão 9 do darkly.kcfg, 1..16)
+        let r = std::fs::read_to_string(cfg.join("darklyrc")).ok().and_then(|t| { let m = ini(&t); m.get("Common")?.get("CornerRadius")?.parse::<u8>().ok() });
+        s.radius = Some(r.unwrap_or(9).clamp(1, 16));
+    }
+    Ok(s)
 }
 
 #[cfg(test)]
@@ -338,6 +361,19 @@ mod tests {
         for r in [gtk(GtkSource::Installed, None), gtk(GtkSource::Adwaita, None), qt(QtSource::Kde), qt(QtSource::Installed)].into_iter().flatten() {
             assert!(contrast(r.roles.on_surface, r.roles.surface) >= 3.0, "{}", r.origin.t(Lang::Pt));
         }
+    }
+
+    #[test]
+    fn qt_widget_style_comes_from_kdeglobals() {
+        let s = |w: &str| ini(&format!("[KDE]\nwidgetStyle={w}\n[Colors:Window]\nBackgroundNormal=34,34,34\nForegroundNormal=239,239,239\n[Colors:Selection]\nBackgroundNormal=27,145,213\n"));
+        assert_eq!(qt_from_kde(&s("Darkly")).unwrap().style, Style::Darkly);
+        assert_eq!(qt_from_kde(&s("Fusion")).unwrap().style, Style::Fusion);
+        assert_eq!(qt_from_kde(&s("Windows")).unwrap().style, Style::Windows);
+        assert_eq!(qt_from_kde(&s("Breeze")).unwrap().style, Style::Breeze);
+        assert_eq!(qt_from_kde(&ini("[Colors:Window]\nBackgroundNormal=34,34,34\nForegroundNormal=239,239,239\n[Colors:Selection]\nBackgroundNormal=27,145,213\n")).unwrap().style, Style::Other);
+        assert_eq!(Style::from_key("MS Windows 9x"), Style::Windows);
+        assert_eq!(Style::from_key("lightly"), Style::Darkly);
+        assert_eq!(Style::from_key("whatever"), Style::Other);
     }
 
     #[test]

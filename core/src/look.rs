@@ -289,6 +289,9 @@ impl Appearance {
     /// Canto do tema do sistema em px (Adwaita = 6; GTK instalado = `border-radius` do button; Qt/KDE = None).
     pub fn radius(&self) -> Option<u8> { self.sys.as_ref().and_then(|s| s.radius) }
 
+    /// Application style Qt aplicado (`kdeglobals [KDE] widgetStyle`); `Other` fora do Qt/KDE.
+    pub fn style(&self) -> crate::system::Style { self.sys.as_ref().map_or(crate::system::Style::Other, |s| s.style) }
+
     /// Wallpaper/imagem usada pela paleta atual (para mostrar nas configurações).
     pub fn source(&self) -> Option<&Path> { self.src.as_ref().map(|s| s.0.as_path()) }
 
@@ -547,7 +550,7 @@ mod tests {
         assert_eq!(ap.radius(), None);
         let z = (0, 0, 0);
         ap.sys = Some(Sys { roles: Roles { primary: z, on_primary: z, surface: z, on_surface: z, surface_container: z, outline: z, error: z, on_surface_variant: z, highlight: z, primary_container: z, on_primary_container: z, secondary_container: z, on_secondary_container: z, outline_variant: z },
-            dark: true, font: None, origin: Msg::raw("teste"), radius: Some(6) });
+            dark: true, font: None, origin: Msg::raw("teste"), radius: Some(6), style: crate::system::Style::Other });
         assert_eq!(ap.radius(), Some(6));
     }
 

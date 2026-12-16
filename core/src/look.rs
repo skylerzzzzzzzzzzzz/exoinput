@@ -4,7 +4,7 @@
 //! - Recarrega sozinho quando qualquer arquivo muda. Chave desconhecida ou cor inválida vira aviso, não quebra a UI.
 //! - Cores do wallpaper: `ThemeKind::Matugen` roda o `matugen` (em segundo plano) e usa o resultado como base dos papéis M3.
 use crate::system::{self, Sys};
-use crate::theme::{parse_hex, roles, GtkSource, QtSource, Rgb, Roles, ThemeKind, UiConfig};
+use crate::theme::{parse_hex, roles, GtkSource, Lang, Msg, QtSource, Rgb, Roles, ThemeKind, UiConfig};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -101,15 +101,15 @@ fn merge(a: &mut toml::Table, b: toml::Table) {
     }
 }
 
-fn read_merged(path: &Path, depth: u8, files: &mut Vec<PathBuf>) -> Result<toml::Table, String> {
-    if depth > 5 { return Err("import em cadeia demais (ciclo?)".into()); }
+fn read_merged(path: &Path, depth: u8, files: &mut Vec<PathBuf>) -> Result<toml::Table, Msg> {
+    if depth > 5 { return Err(Msg::new("import em cadeia demais (ciclo?)", "import chain too deep (cycle?)")); }
     files.push(path.into());
     if !path.exists() { return Ok(toml::Table::new()); }
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let mut t: toml::Table = text.parse().map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = std::fs::read_to_string(path).map_err(|e| Msg::raw(format!("{}: {e}", path.display())))?;
+    let mut t: toml::Table = text.parse().map_err(|e| Msg::raw(format!("{}: {e}", path.display())))?;
     let mut out = toml::Table::new();
     if let Some(imp) = t.remove("import") {
-        let bad = || format!("{}: `import` deve ser uma lista de caminhos", path.display());
+        let bad = || Msg::new(format!("{}: `import` deve ser uma lista de caminhos", path.display()), format!("{}: `import` must be a list of paths", path.display()));
         for i in imp.as_array().ok_or_else(bad)? {
             let s = i.as_str().ok_or_else(bad)?;
             merge(&mut out, read_merged(&expand(s, path.parent().unwrap_or(Path::new("."))), depth + 1, files)?);
@@ -121,12 +121,12 @@ fn read_merged(path: &Path, depth: u8, files: &mut Vec<PathBuf>) -> Result<toml:
 
 pub fn stamp(files: &[PathBuf]) -> Vec<Option<SystemTime>> { files.iter().map(|f| std::fs::metadata(f).and_then(|m| m.modified()).ok()).collect() }
 
-pub struct Loaded { pub look: Look, pub files: Vec<PathBuf>, pub stamp: Vec<Option<SystemTime>>, pub err: Option<String> }
+pub struct Loaded { pub look: Look, pub files: Vec<PathBuf>, pub stamp: Vec<Option<SystemTime>>, pub err: Option<Msg> }
 
 /// Erro de leitura/validação: `look` volta ao padrão e `err` diz o motivo (quem chama decide se mantém o anterior).
 pub fn load_from(main: &Path) -> Loaded {
     let mut files = vec![];
-    let r = read_merged(main, 0, &mut files).and_then(|t| toml::Value::Table(t).try_into::<Look>().map_err(|e| format!("{}: {e}", main.display())));
+    let r = read_merged(main, 0, &mut files).and_then(|t| toml::Value::Table(t).try_into::<Look>().map_err(|e| Msg::raw(format!("{}: {e}", main.display()))));
     let stamp = stamp(&files);
     match r {
         Ok(l) => Loaded { look: l.clamped(), files, stamp, err: None },
@@ -139,9 +139,9 @@ pub fn load_from(main: &Path) -> Loaded {
 pub struct Palette { dark: HashMap<String, Rgb>, light: HashMap<String, Rgb> }
 impl Palette {
     /// Formato do `matugen ... --json hex` (4.x): `colors.<papel>.{dark,light}.color`.
-    pub fn from_json(s: &str) -> Result<Self, String> {
-        let v: serde_json::Value = serde_json::from_str(s).map_err(|e| format!("JSON do matugen inválido: {e}"))?;
-        let colors = v["colors"].as_object().ok_or("JSON do matugen sem `colors`")?;
+    pub fn from_json(s: &str) -> Result<Self, Msg> {
+        let v: serde_json::Value = serde_json::from_str(s).map_err(|e| Msg::new(format!("JSON do matugen inválido: {e}"), format!("invalid matugen JSON: {e}")))?;
+        let colors = v["colors"].as_object().ok_or_else(|| Msg::new("JSON do matugen sem `colors`", "matugen JSON without `colors`"))?;
         let (mut dark, mut light) = (HashMap::new(), HashMap::new());
         for (name, m) in colors {
             for (mode, out) in [("dark", &mut dark), ("light", &mut light)] {
@@ -228,19 +228,19 @@ fn source_of(c: &MatugenCfg) -> Option<PathBuf> { if c.wallpaper == "auto" { wal
 fn src_stamp(p: &Path) -> Option<SystemTime> { std::fs::metadata(p).and_then(|m| m.modified()).ok() }
 
 /// Roda `matugen image` (pode levar um segundo: chame fora da thread da UI).
-pub fn run_matugen(c: &MatugenCfg) -> Result<(Palette, PathBuf), String> {
-    let img = source_of(c).ok_or("não achei o wallpaper (GNOME, swww e KDE são detectados); defina [matugen] wallpaper no theme.toml")?;
+pub fn run_matugen(c: &MatugenCfg) -> Result<(Palette, PathBuf), Msg> {
+    let img = source_of(c).ok_or_else(|| Msg::new("não achei o wallpaper (GNOME, swww e KDE são detectados); defina [matugen] wallpaper no theme.toml", "no wallpaper found (GNOME, swww and KDE are detected); set [matugen] wallpaper in theme.toml"))?;
     let o = Command::new("matugen").arg("image").arg(&img)
         .args(["--json", "hex", "--dry-run", "-q", "--prefer", &c.prefer, "-t", &c.scheme, "--contrast", &c.contrast.to_string()]).output()
-        .map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { "matugen não está instalado (no Arch: pacman -S matugen)".to_string() } else { e.to_string() })?;
+        .map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { Msg::new("matugen não está instalado (no Arch: pacman -S matugen)", "matugen is not installed (on Arch: pacman -S matugen)") } else { Msg::raw(e.to_string()) })?;
     if !o.status.success() {
         let why = String::from_utf8_lossy(&o.stderr).lines().map(str::trim).filter(|l| !l.is_empty()).take(3).collect::<Vec<_>>().join(" ");
-        return Err(format!("matugen falhou: {why}"));
+        return Err(Msg::new(format!("matugen falhou: {why}"), format!("matugen failed: {why}")));
     }
     Ok((Palette::from_json(&String::from_utf8_lossy(&o.stdout))?, img))
 }
 
-type Job = Receiver<Result<(Palette, PathBuf), String>>;
+type Job = Receiver<Result<(Palette, PathBuf), Msg>>;
 
 /// Estado visual compartilhado por GUI e TUI: `theme.toml` (recarrega sozinho) + papéis de cor resolvidos.
 pub struct Appearance {
@@ -248,20 +248,20 @@ pub struct Appearance {
     pub roles: Option<Roles>,
     /// Claro/escuro em vigor: o do switch, ou o do sistema nos temas GTK/Qt.
     pub dark: bool,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Msg>,
     sys: Option<Sys>,
-    sys_err: Option<String>,
-    sys_job: Option<Receiver<Result<Sys, String>>>,
+    sys_err: Option<Msg>,
+    sys_job: Option<Receiver<Result<Sys, Msg>>>,
     sys_at: Instant,
     sys_src: Option<(GtkSource, QtSource)>,
     kind: ThemeKind,
     main: Option<PathBuf>,
     files: Vec<PathBuf>,
     stamp: Vec<Option<SystemTime>>,
-    look_err: Option<String>,
+    look_err: Option<Msg>,
     palette: Option<Palette>,
     src: Option<(PathBuf, Option<SystemTime>)>,
-    matugen_err: Option<String>,
+    matugen_err: Option<Msg>,
     job: Option<Job>,
     last_check: Instant,
     key: Option<(ThemeKind, bool, String)>,
@@ -284,7 +284,7 @@ impl Appearance {
     }
 
     /// De onde vieram as cores do sistema (GTK/Qt), para as configurações.
-    pub fn sys_origin(&self) -> Option<&str> { self.sys.as_ref().map(|s| s.origin.as_str()) }
+    pub fn sys_origin(&self, l: Lang) -> Option<String> { self.sys.as_ref().map(|s| s.origin.t(l)) }
 
     /// Canto do tema do sistema em px (Adwaita = 6; GTK instalado = `border-radius` do button; Qt/KDE = None).
     pub fn radius(&self) -> Option<u8> { self.sys.as_ref().and_then(|s| s.radius) }
@@ -371,7 +371,8 @@ impl Appearance {
             }
             ThemeKind::Material3 => roles(&ui.seed, ui.dark),
             ThemeKind::Gtk | ThemeKind::Qt => {
-                self.warnings.extend(self.sys_err.as_ref().map(|e| format!("{}: {e}", if ui.theme == ThemeKind::Gtk { "GTK" } else { "Qt" })));
+                let tag = if ui.theme == ThemeKind::Gtk { "GTK" } else { "Qt" };
+                self.warnings.extend(self.sys_err.as_ref().map(|e| Msg { pt: format!("{tag}: {}", e.pt), en: format!("{tag}: {}", e.en) }));
                 self.sys.as_ref().map(|s| s.roles.clone()).or_else(|| roles(&ui.seed, ui.dark))
             }
             ThemeKind::Default if c.any.is_empty() && over.is_empty() => None,
@@ -380,8 +381,8 @@ impl Appearance {
         self.roles = base.map(|mut r| {
             for (name, hex) in c.any.iter().chain(over.iter()) {
                 match parse_hex(hex) {
-                    None => self.warnings.push(format!("theme.toml: cor inválida em {name} ({hex}); use #RRGGBB")),
-                    Some(rgb) => if !r.set(name, rgb) { self.warnings.push(format!("theme.toml: papel de cor desconhecido: {name}")) },
+                    None => self.warnings.push(Msg::new(format!("theme.toml: cor inválida em {name} ({hex}); use #RRGGBB"), format!("theme.toml: invalid color in {name} ({hex}); use #RRGGBB"))),
+                    Some(rgb) => if !r.set(name, rgb) { self.warnings.push(Msg::new(format!("theme.toml: papel de cor desconhecido: {name}"), format!("theme.toml: unknown color role: {name}"))) },
                 }
             }
             r
@@ -428,7 +429,7 @@ mod tests {
     fn typo_is_an_error_not_a_silent_default() {
         let d = tmp("typo"); write(&d.join("theme.toml"), "[window]\nopacty = 0.5\n");
         let l = load_from(&d.join("theme.toml"));
-        assert!(l.err.unwrap().contains("opacty"));
+        assert!(l.err.unwrap().t(Lang::En).contains("opacty"));
     }
 
     #[test]
@@ -443,7 +444,7 @@ mod tests {
         assert_eq!((k.colors.any["primary"].as_str(), k.colors.any["highlight"].as_str(), k.colors.dark["surface"].as_str()), ("#111111", "#ffb86c", "#222222"));
         assert_eq!(l.files.len(), 3);                                                    // import ausente também é vigiado
         let d2 = tmp("cycle"); write(&d2.join("a.toml"), "import = [\"a.toml\"]\n");
-        assert!(load_from(&d2.join("a.toml")).err.unwrap().contains("ciclo"));
+        assert!(load_from(&d2.join("a.toml")).err.unwrap().t(Lang::Pt).contains("ciclo"));
     }
 
     #[test]
@@ -466,7 +467,7 @@ mod tests {
         let r = ap.roles.clone().unwrap();
         assert_eq!(r.highlight, (255, 0, 0));
         assert_ne!(r.surface, (255, 255, 255));                                          // [colors.light] não vale no escuro
-        assert!(ap.warnings.iter().any(|w| w.contains("bogus")) && ap.warnings.iter().any(|w| w.contains("vermelho")), "{:?}", ap.warnings);
+        assert!(ap.warnings.iter().any(|w| w.en.contains("bogus")) && ap.warnings.iter().any(|w| w.pt.contains("vermelho")), "{:?}", ap.warnings);
         ui.dark = false;
         assert!(ap.update(&ui));
         assert_eq!(ap.roles.as_ref().unwrap().surface, (255, 255, 255));
@@ -491,7 +492,7 @@ mod tests {
         write(&f, "[window\nquebrado");
         ap.update(&ui);
         assert_eq!(ap.look.window.sidebar_width, 400.0);                                 // manteve
-        assert!(ap.warnings.iter().any(|w| w.contains("theme.toml")), "{:?}", ap.warnings);
+        assert!(ap.warnings.iter().any(|w| w.en.contains("theme.toml")), "{:?}", ap.warnings);
     }
 
     /// O template em packaging/matugen gera um arquivo que o theme.toml consegue importar, com os mesmos valores do JSON.
@@ -525,8 +526,8 @@ mod tests {
         std::env::set_var("XDG_CONFIG_HOME", &d);
         let mut ap = Appearance::with_path(Some(d.join("theme.toml")));
         let ui = UiConfig { theme: ThemeKind::Qt, dark: false, ..UiConfig::default() }; // o switch diz "claro", o sistema diz escuro
-        for _ in 0..100 { ap.update(&ui); if ap.sys_origin().is_some() { break; } std::thread::sleep(Duration::from_millis(20)); }
-        assert!(ap.sys_origin().is_some(), "{:?}", ap.warnings);
+        for _ in 0..100 { ap.update(&ui); if ap.sys_origin(Lang::Pt).is_some() { break; } std::thread::sleep(Duration::from_millis(20)); }
+        assert!(ap.sys_origin(Lang::Pt).is_some(), "{:?}", ap.warnings);
         assert_eq!((ap.roles.clone().unwrap().primary, ap.dark), ((61, 174, 233), true));
         assert_eq!(ap.font(), ("Noto Sans".into(), 13.3));
         write(&d.join("theme.toml"), "[font]\nfamily = \"Inter\"\nsize = 16\n");     // a fonte do theme.toml vence a do sistema
@@ -534,8 +535,8 @@ mod tests {
         assert_eq!(ap.font(), ("Inter".into(), 16.0));
         std::fs::remove_file(d.join("kdeglobals")).unwrap();                             // sem arquivo: aviso, e cai no seed (sem travar)
         let mut ap = Appearance::with_path(None);
-        for _ in 0..100 { ap.update(&ui); if ap.warnings.iter().any(|w| w.contains("Qt")) { break; } std::thread::sleep(Duration::from_millis(20)); }
-        assert!(ap.warnings.iter().any(|w| w.starts_with("Qt:")) && ap.roles.is_some() && !ap.dark, "{:?}", ap.warnings);
+        for _ in 0..100 { ap.update(&ui); if ap.warnings.iter().any(|w| w.en.contains("Qt")) { break; } std::thread::sleep(Duration::from_millis(20)); }
+        assert!(ap.warnings.iter().any(|w| w.en.starts_with("Qt:")) && ap.roles.is_some() && !ap.dark, "{:?}", ap.warnings);
     }
 
     #[test]
@@ -544,7 +545,7 @@ mod tests {
         assert_eq!(ap.radius(), None);
         let z = (0, 0, 0);
         ap.sys = Some(Sys { roles: Roles { primary: z, on_primary: z, surface: z, on_surface: z, surface_container: z, outline: z, error: z, on_surface_variant: z, highlight: z, primary_container: z, on_primary_container: z, secondary_container: z, on_secondary_container: z, outline_variant: z },
-            dark: true, font: None, origin: "teste".into(), radius: Some(6) });
+            dark: true, font: None, origin: Msg::raw("teste"), radius: Some(6) });
         assert_eq!(ap.radius(), Some(6));
     }
 

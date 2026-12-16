@@ -125,7 +125,7 @@ impl App {
             KeyCode::Char('v') => { let a = edit::next_param(&self.action()); self.set(a) }
             KeyCode::Enter => match self.action() { Action::Keys { keys: s, .. } | Action::Run(s) => self.edit = Some((Field::Value, s)), _ => {} },
             KeyCode::Char('x') => if let Action::Slow { factor, sticky } = self.action() { self.set(Action::Slow { factor, sticky: !sticky }) },
-            KeyCode::Char('a') => { self.sel = edit::add_profile(&mut self.cfg); self.edit = Some((Field::Name, self.ui.lang.t("novo", "new").into())); }
+            KeyCode::Char('a') => { self.sel = edit::add_profile(&mut self.cfg, self.ui.lang); self.edit = Some((Field::Name, self.ui.lang.t("novo", "new").into())); }
             KeyCode::Char('d') => self.sel = edit::delete_profile(&mut self.cfg, self.sel),
             KeyCode::Char('y') => self.sel = edit::copy_profile(&mut self.cfg, self.sel),
             KeyCode::Char(' ') if self.sel > 0 => { let p = self.prof(); p.disabled = !p.disabled; }
@@ -190,9 +190,9 @@ fn draw(f: &mut Frame, app: &mut App) {
         let mut txt = format!("{}  [u]  {}\n\n{}: {:?}\n{}: {}\nseed: {}\n{}: {}\n{}", l.t("subtema da TUI", "TUI subtheme"), switch_text(u.tui_theme, l), l.t("tema", "theme"), u.theme, l.t("escuro", "dark"), app.ap.dark, u.seed,
             l.t("idioma", "language"), if l == Lang::Pt { "PT" } else { "EN" },
             l.t("(aproximação HSL do Material 3, não o HCT completo; use matugen para o real)", "(HSL approximation of Material 3, not the full HCT; use matugen for the real one)"));
-        if let Some(o) = app.ap.sys_origin().filter(|_| u.theme.is_system()) { txt += &format!("\n{}: {o}", l.t("cores de", "colors from")); }
+        if let Some(o) = app.ap.sys_origin(l).filter(|_| u.theme.is_system()) { txt += &format!("\n{}: {o}", l.t("cores de", "colors from")); }
         if let Some(p) = app.ap.source() { txt += &format!("\n{}: {}", l.t("cores de", "colors from"), p.display()); }
-        for w in &app.ap.warnings { txt += &format!("\n⚠ {w}"); }
+        for w in &app.ap.warnings { txt += &format!("\n⚠ {}", w.t(l)); }
         f.render_widget(Paragraph::new(txt).style(st.base).block(bordered(lbl(l.t("Configurações", "Settings")))), main);
         return;
     }

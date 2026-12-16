@@ -91,8 +91,8 @@ pub fn set_mapping(cfg: &mut Config, sel: usize, layer: usize, b: Button, a: Act
 }
 
 /// Retorna o índice (sel) do perfil novo.
-pub fn add_profile(cfg: &mut Config) -> usize {
-    cfg.profiles.push(Profile { name: "novo".into(), ..Default::default() });
+pub fn add_profile(cfg: &mut Config, l: Lang) -> usize {
+    cfg.profiles.push(Profile { name: l.t("novo", "new").into(), ..Default::default() });
     cfg.profiles.len()
 }
 
@@ -184,7 +184,7 @@ mod tests {
     #[test]
     fn export_import_roundtrip_keeps_everything() {
         let mut c = Config::default();
-        let s = add_profile(&mut c);
+        let s = add_profile(&mut c, Lang::En);
         c.profiles[s - 1].name = "Jogo".into();
         c.profiles[s - 1].matcher.process = Some("steam".into());
         c.profiles[s - 1].scroll.invert = true;
@@ -214,7 +214,7 @@ mod tests {
     #[test]
     fn copy_and_move_profiles() {
         let mut c = Config::default();
-        for n in ["a", "b", "c"] { let s = add_profile(&mut c); c.profiles[s - 1].name = n.into(); }
+        for n in ["a", "b", "c"] { let s = add_profile(&mut c, Lang::En); c.profiles[s - 1].name = n.into(); }
         let names = |c: &Config| c.profiles.iter().map(|p| p.name.clone()).collect::<Vec<_>>().join(",");
         assert_eq!(move_profile(&mut c, 3, true), 2); assert_eq!(names(&c), "a,c,b");
         assert_eq!(move_profile(&mut c, 1, true), 1);          // já é o primeiro
@@ -247,7 +247,7 @@ mod tests {
         assert_eq!(get_mapping(&mut c, 0, 0, X1), Action::Disabled);
         set_mapping(&mut c, 0, 0, X1, Action::None);
         assert!(c.default.layers[0].is_empty());
-        let s = add_profile(&mut c);
+        let s = add_profile(&mut c, Lang::En);
         assert_eq!(s, 1);
         set_matcher(profile_mut(&mut c, s), MatcherField::Process, "firefox".into());
         assert_eq!(c.profiles[0].matcher.process.as_deref(), Some("firefox"));
@@ -261,5 +261,12 @@ mod tests {
         assert_eq!(describe(&Action::Held(HeldCfg::default()), Lang::En), "Button Held (0 steps)"); // não despeja o Debug da estrutura
         assert_eq!(describe(&Action::Click(Button::Left), Lang::Pt), "Clique (Left)");
         assert_eq!(describe(&Action::Disabled, Lang::Pt), "Desativar");
+    }
+
+    #[test]
+    fn new_profile_is_named_in_the_ui_language() {
+        let mut c = Config::default();
+        let s = add_profile(&mut c, Lang::En); assert_eq!(c.profiles[s - 1].name, "new");
+        let s = add_profile(&mut c, Lang::Pt); assert_eq!(c.profiles[s - 1].name, "novo");
     }
 }

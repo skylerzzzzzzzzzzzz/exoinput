@@ -377,7 +377,7 @@ impl App {
                         });
                     }
                     if self.ui.theme.is_system() {
-                        note(ui, format!("{}: {}", l.t("cores, fonte e claro/escuro vêm do sistema", "colors, font and light/dark come from the system"), self.ap.sys_origin().unwrap_or("…")));
+                        note(ui, format!("{}: {}", l.t("cores, fonte e claro/escuro vêm do sistema", "colors, font and light/dark come from the system"), self.ap.sys_origin(l).unwrap_or_else(|| "…".into())));
                     } else { switch_row(ui, &m3, &mut self.ui.dark, l.t("Escuro", "Dark")); }
                     if self.ui.theme.is_m3() { note(ui, l.t("Material 3: fonte Roboto, ícones e componentes do M3 (só neste tema).", "Material 3: Roboto font, icons and M3 components (this theme only).")); }
                     if self.ui.theme == ThemeKind::Matugen {
@@ -395,7 +395,7 @@ impl App {
                         if parse_hex(&self.seed_buf).is_none() { ui.colored_label(ui.visuals().error_fg_color, l.t("seed inválida (use #RRGGBB)", "invalid seed (use #RRGGBB)")); }
                         note(ui, l.t("Aproximação HSL do Material 3, não o HCT completo. Use Matugen para o HCT de verdade.", "HSL approximation of Material 3, not the full HCT. Use Matugen for the real thing."));
                     }
-                    for w in &self.ap.warnings { ui.colored_label(ui.visuals().error_fg_color, format!("⚠ {w}")); }
+                    for w in &self.ap.warnings { ui.colored_label(ui.visuals().error_fg_color, format!("⚠ {}", w.t(l))); }
                     note(ui, l.t("Temas só mudam cores e fonte. O layout muda só no theme.toml.", "Themes only change colors and font. Layout changes only in theme.toml."));
                 });
                 Self::card(ui, l.t("Subtema da TUI", "TUI subtheme"), |ui| {
@@ -508,7 +508,7 @@ impl App {
             if ui.button(l.t("Salvar perfil em arquivo…", "Save profile to file…")).clicked() { act = 5; }
             if ui.button(l.t("Carregar perfil de arquivo…", "Load profile from file…")).clicked() { act = 6; }
         });
-        if add { self.sel = edit::add_profile(&mut self.cfg); }
+        if add { self.sel = edit::add_profile(&mut self.cfg, l); }
         match act {
             1 => self.sel = edit::copy_profile(&mut self.cfg, self.sel),
             2 => self.sel = edit::delete_profile(&mut self.cfg, self.sel),
@@ -624,7 +624,7 @@ impl eframe::App for App {
             };
             if save { self.save(); } if load { self.load(); } if set { self.settings = true; }
             ui.colored_label(if self.err { ui.visuals().error_fg_color } else { ui.visuals().text_color() }, &self.msg);
-            if !self.ap.warnings.is_empty() { ui.colored_label(ui.visuals().error_fg_color, "⚠").on_hover_text(self.ap.warnings.join("\n")); }
+            if !self.ap.warnings.is_empty() { ui.colored_label(ui.visuals().error_fg_color, "⚠").on_hover_text(self.ap.warnings.iter().map(|w| w.t(l)).collect::<Vec<_>>().join("\n")); }
             // da direita para a esquerda: idioma, claro/escuro, estado do daemon
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let lang = self.ui.lang;

@@ -37,6 +37,16 @@ impl Lang {
     pub fn t<'a>(self, pt: &'a str, en: &'a str) -> &'a str { if self == Lang::Pt { pt } else { en } }
 }
 
+/// Texto com as duas línguas para diagnósticos do core (vira uma só na hora de mostrar).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Msg { pub pt: String, pub en: String }
+impl Msg {
+    pub fn new(pt: impl Into<String>, en: impl Into<String>) -> Self { Self { pt: pt.into(), en: en.into() } }
+    /// Erro técnico (caminho, mensagem do toml/matugen): igual nos dois idiomas.
+    pub fn raw(s: impl Into<String>) -> Self { let s = s.into(); Self { pt: s.clone(), en: s } }
+    pub fn t(&self, l: Lang) -> String { match l { Lang::Pt => self.pt.clone(), Lang::En => self.en.clone() } }
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct UiConfig {
     pub theme: ThemeKind, pub dark: bool, pub seed: String, #[serde(default = "Lang::detect")] pub lang: Lang,

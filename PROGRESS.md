@@ -275,3 +275,8 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 - [~] **006 tint inconsistency** (006(3).png: pink patches in the old Qt/KDE theme): not reproduced with the new Qt theme on this VM (KDE light) — no pink anywhere; the new accent is a single `primary` used by chips, sidebar selection, buttons and tabs. Needs a re-check in the user's Hyprland/darker setup.
 - [ ] Not copied from btop: graphs/sparklines and the numeric menu bar (layout was kept as requested). TUI still lacks the Scrolling/Options tabs and the ⋮ menu (older item).
 - [ ] Qt/KDE radius and custom shapes beyond the GTK button radius are not read (limits documented in docs/look.md).
+
+## i18n: everything speaks the UI language
+- [x] Core diagnostics were Portuguese only and leaked into the English UI: matugen errors ("não achei o wallpaper…", "matugen falhou…"), Qt/KDE source errors ("nenhuma paleta personalizada…", "kdeglobals não existe…"), theme.toml warnings (invalid color / unknown role), import errors, and the GTK origin suffix "(padrão do libadwaita)". They are now `core::theme::Msg { pt, en }` chosen by the UI language where they are shown (GUI settings note, ⚠ tooltip, TUI settings). Seen on the VM in English: "Qt: no custom qt6ct/qt5ct palette in ~/.config (custom_palette=true)" and "GTK Adwaita (libadwaita defaults)".
+- [x] New profile is named "new" in English ("novo" in Portuguese): `edit::add_profile(cfg, lang)`; test `new_profile_is_named_in_the_ui_language`.
+- [x] core 76, GUI 10, linux 2, TUI 10 tests green.

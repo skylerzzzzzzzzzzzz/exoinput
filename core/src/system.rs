@@ -2,7 +2,7 @@
 //! - GTK: `gsettings` (esquema claro/escuro, fonte, cor de destaque) + `@define-color` de gtk.css; o que faltar vem do padrão do Adwaita.
 //! - Qt: `~/.config/kdeglobals` (KDE) ou a paleta do qt6ct/qt5ct, conforme a escolha em `ui.toml`.
 //! shortcut: `@define-color` só aceita #hex, rgb()/rgba() e @referência (nada de shade()/mix()); estender se algum tema popular precisar.
-use crate::theme::{parse_hex, GtkSource, QtSource, Rgb, Roles};
+use crate::theme::{parse_hex, GtkSource, Msg, QtSource, Rgb, Roles};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -15,7 +15,7 @@ pub struct Sys {
     /// (família, tamanho em px)
     pub font: Option<(String, f32)>,
     /// De onde veio (para mostrar nas configurações).
-    pub origin: String,
+    pub origin: Msg,
     /// Canto do tema do sistema em px (None = o tema não declara).
     pub radius: Option<u8>,
 }
@@ -133,7 +133,7 @@ fn gtk_dark(cfg: &Path, theme: &str) -> Option<bool> {
 /// Padrão do libadwaita como tema: paleta (esquema/destaque do sistema), fonte e raio do GNOME.
 fn adwaita_sys(dark: Option<bool>, accent: Option<Rgb>) -> Sys {
     let (roles, dark) = gtk_roles(&HashMap::new(), dark, accent);
-    Sys { roles, dark, font: Some(("Adwaita Sans".into(), px(11.0))), origin: "Adwaita (GNOME)".into(), radius: Some(6) }
+    Sys { roles, dark, font: Some(("Adwaita Sans".into(), px(11.0))), origin: Msg::raw("Adwaita (GNOME)"), radius: Some(6) }
 }
 
 /// `border-radius: Npx` de uma regra cujo seletor começa com `button` (`button`, `button:hover`...); a última regra do texto vence.
@@ -152,8 +152,8 @@ pub fn parse_gtk_radius(css: &str) -> Option<u8> {
 }
 
 /// `Adwaita`: paleta/fonte do libadwaita (sem ler tema instalado); `Installed`: lê o GTK instalado.
-pub fn gtk(source: GtkSource) -> Result<Sys, String> {
-    let cfg = config_dir().ok_or("sem HOME")?;
+pub fn gtk(source: GtkSource) -> Result<Sys, Msg> {
+    let cfg = config_dir().ok_or(Msg::new("sem HOME", "no HOME"))?;
     let accent = gsettings("accent-color").and_then(|n| gnome_accent(&n));
     if source == GtkSource::Adwaita { return Ok(adwaita_sys(gtk_dark(&cfg, ""), accent)); }
     let theme = gsettings("gtk-theme").or_else(|| gtk_ini(&cfg, "gtk-theme-name")).unwrap_or_default();
@@ -167,7 +167,8 @@ pub fn gtk(source: GtkSource) -> Result<Sys, String> {
     for f in &files { if let Ok(s) = std::fs::read_to_string(f) { parse_define_colors(&s, &mut defs); radius = parse_gtk_radius(&s).or(radius); used.push(f.display().to_string()); } }
     let (roles, dark) = gtk_roles(&defs, dark, accent);
     let font = gsettings("font-name").or_else(|| gtk_ini(&cfg, "gtk-font-name")).and_then(|f| parse_gtk_font(&f));
-    let origin = format!("GTK {}{}", if theme.is_empty() { "Adwaita" } else { &theme }, if used.is_empty() { " (padrão do libadwaita)".into() } else { format!(" ({})", used.join(", ")) });
+    let gname = if theme.is_empty() { "Adwaita".to_string() } else { theme.clone() };
+    let origin = if used.is_empty() { Msg::new(format!("GTK {gname} (padrão do libadwaita)"), format!("GTK {gname} (libadwaita defaults)")) } else { Msg::raw(format!("GTK {gname} ({})", used.join(", "))) };
     Ok(Sys { roles, dark, font, origin, radius })
 }
 
@@ -214,7 +215,7 @@ pub fn qt_from_kde(k: &HashMap<String, HashMap<String, String>>) -> Option<Sys> 
     };
     let font = k.get("General").and_then(|g| g.get("font")).and_then(|f| parse_qt_font(f));
     let scheme = k.get("General").and_then(|g| g.get("ColorScheme")).map_or("", |s| s.as_str());
-    Some(Sys { dark: lum(surface) < 0.18, roles, font, origin: format!("KDE {scheme}"),
+    Some(Sys { dark: lum(surface) < 0.18, roles, font, origin: Msg::raw(format!("KDE {scheme}")),
         // shortcut: kdeglobals não guarda o raio do tema; None até haver fonte (kwinrc/KDecoration)
         radius: None })
 }
@@ -234,23 +235,23 @@ pub fn qt_from_qtct(conf: &HashMap<String, HashMap<String, String>>, scheme: &st
         primary_container: mix(primary, surface, 0.75), on_primary_container: on_surface,
         secondary_container: mix(primary, surface, 0.86), on_secondary_container: on_surface, outline_variant: mix(outline, surface, 0.5) };
     let font = conf.get("Fonts").and_then(|f| f.get("general")).and_then(|f| parse_qt_font(f));
-    Some(Sys { dark: lum(surface) < 0.18, roles, font, origin: "qt6ct/qt5ct".into(),
+    Some(Sys { dark: lum(surface) < 0.18, roles, font, origin: Msg::raw("qt6ct/qt5ct"),
         // shortcut: qt6ct/qt5ct também não guarda raio; None
         radius: None })
 }
 
 /// Paleta Qt conforme a fonte escolhida, a partir do conteúdo já lido (`kde` = kdeglobals; `qtct` = pares conf/esquema do qt6ct/qt5ct).
-fn qt_pick(source: QtSource, kde: Option<&str>, qtct: &[(String, String)]) -> Result<Sys, String> {
+fn qt_pick(source: QtSource, kde: Option<&str>, qtct: &[(String, String)]) -> Result<Sys, Msg> {
     match source {
-        QtSource::Kde => qt_from_kde(&ini(kde.ok_or("kdeglobals não existe em ~/.config (escolha \"Usar tema Qt instalado\" ou aplique um tema KDE)")?))
-            .ok_or_else(|| "kdeglobals sem [Colors:Window]/[Colors:Selection]".into()),
+        QtSource::Kde => qt_from_kde(&ini(kde.ok_or(Msg::new("kdeglobals não existe em ~/.config (escolha \"Usar tema Qt instalado\" ou aplique um tema KDE)", "kdeglobals not found in ~/.config (choose \"Installed Qt\" or apply a KDE theme)"))?))
+            .ok_or_else(|| Msg::new("kdeglobals sem [Colors:Window]/[Colors:Selection]", "kdeglobals without [Colors:Window]/[Colors:Selection]")),
         QtSource::Installed => qtct.iter().find_map(|(c, sc)| qt_from_qtct(&ini(c), sc))
-            .ok_or_else(|| "nenhuma paleta personalizada do qt6ct/qt5ct em ~/.config (custom_palette=true)".into()),
+            .ok_or_else(|| Msg::new("nenhuma paleta personalizada do qt6ct/qt5ct em ~/.config (custom_palette=true)", "no custom qt6ct/qt5ct palette in ~/.config (custom_palette=true)")),
     }
 }
 
-pub fn qt(source: QtSource) -> Result<Sys, String> {
-    let cfg = config_dir().ok_or("sem HOME")?;
+pub fn qt(source: QtSource) -> Result<Sys, Msg> {
+    let cfg = config_dir().ok_or(Msg::new("sem HOME", "no HOME"))?;
     let kde = if source == QtSource::Kde { std::fs::read_to_string(cfg.join("kdeglobals")).ok() } else { None };
     let mut qtct = vec![];
     if source == QtSource::Installed {
@@ -267,6 +268,7 @@ pub fn qt(source: QtSource) -> Result<Sys, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theme::Lang;
     fn contrast(a: Rgb, b: Rgb) -> f32 { let (x, y) = (lum(a), lum(b)); (x.max(y) + 0.05) / (x.min(y) + 0.05) }
 
     #[test]
@@ -313,7 +315,7 @@ mod tests {
     #[test]
     fn kde_breeze_dark() {
         let s = qt_from_kde(&ini(KDE)).unwrap();
-        assert!(s.dark && s.origin == "KDE BreezeDark");
+        assert!(s.dark && s.origin.t(Lang::En) == "KDE BreezeDark");
         assert_eq!((s.roles.surface, s.roles.primary, s.roles.surface_container, s.roles.error, s.roles.on_surface_variant), ((32, 35, 38), (61, 174, 233), (27, 30, 32), (218, 68, 83), (161, 169, 177)));
         assert_eq!(s.font, Some(("Noto Sans".into(), 13.3)));
         assert!(qt_from_kde(&ini("[General]\nfoo=1")).is_none());
@@ -334,14 +336,14 @@ mod tests {
     #[test]
     fn real_system_if_present() {
         for r in [gtk(GtkSource::Installed), gtk(GtkSource::Adwaita), qt(QtSource::Kde), qt(QtSource::Installed)].into_iter().flatten() {
-            assert!(contrast(r.roles.on_surface, r.roles.surface) >= 3.0, "{}", r.origin);
+            assert!(contrast(r.roles.on_surface, r.roles.surface) >= 3.0, "{}", r.origin.t(Lang::Pt));
         }
     }
 
     #[test]
     fn adwaita_mode_is_the_libadwaita_default() {
         let d = adwaita_sys(Some(true), None);
-        assert!(d.dark && d.radius == Some(6) && d.origin == "Adwaita (GNOME)");
+        assert!(d.dark && d.radius == Some(6) && d.origin.t(Lang::En) == "Adwaita (GNOME)");
         assert_eq!(d.font, Some(("Adwaita Sans".into(), 14.7)));
         assert_eq!((d.roles.surface, d.roles.surface_container, d.roles.on_surface, d.roles.primary, d.roles.error), ((0x24, 0x24, 0x24), (0x38, 0x38, 0x38), (255, 255, 255), (0x35, 0x84, 0xe4), (0xff, 0x7b, 0x63)));
         let l = adwaita_sys(Some(false), None);
@@ -366,9 +368,9 @@ mod tests {
         for (i, v) in [(0, "#ffcdd6f4"), (9, "#ff1e1e2e"), (10, "#ff181825"), (12, "#ff89b4fa"), (13, "#ff11111b")] { c[i] = v; }
         let qtct = vec![("[Appearance]\ncustom_palette=true\n".to_string(), format!("[ColorScheme]\nactive_colors={}", c.join(", ")))];
         let k = qt_pick(QtSource::Kde, Some(KDE), &qtct).unwrap();
-        assert!(k.dark && k.origin == "KDE BreezeDark" && k.radius.is_none()); // mesmo com qt6ct presente, lê só kdeglobals
+        assert!(k.dark && k.origin.t(Lang::En) == "KDE BreezeDark" && k.radius.is_none()); // mesmo com qt6ct presente, lê só kdeglobals
         let i = qt_pick(QtSource::Installed, Some(KDE), &qtct).unwrap();
-        assert!(i.origin == "qt6ct/qt5ct" && i.roles.primary == (0x89, 0xb4, 0xfa) && i.radius.is_none()); // e só qt6ct/qt5ct
+        assert!(i.origin.t(Lang::En) == "qt6ct/qt5ct" && i.roles.primary == (0x89, 0xb4, 0xfa) && i.radius.is_none()); // e só qt6ct/qt5ct
         // cada fonte exige o próprio arquivo; não cai na outra
         assert!(qt_pick(QtSource::Kde, None, &qtct).is_err());
         assert!(qt_pick(QtSource::Installed, Some(KDE), &[]).is_err());

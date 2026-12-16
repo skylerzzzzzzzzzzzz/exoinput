@@ -1,7 +1,7 @@
 # Maintainer: ExoInput <https://github.com/skylerzzzzzzzzzzzz/exoinput>
 # AUR-ready: builds from the GitHub release tarball (needs the tag pushed).
 pkgname=exoinput
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc='X-Mouse Button Control clone: per-app mouse button remapping (X11 and Wayland)'
 arch=(x86_64 aarch64)
@@ -15,7 +15,7 @@ optdepends=('kdotool: per-app profiles on KDE Wayland (AUR)'
             'gnome-shell: per-app profiles on GNOME Wayland need the exoinput-focus extension')
 install=exoinput.install
 source=("$pkgname-$pkgver.tar.gz::https://github.com/skylerzzzzzzzzzzzz/exoinput/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('8e4d5132e2f452efdbf70b78ef3f5edbdbab4ce8f0ce997e5906aa88be6ac936')
+sha256sums=('SKIP')
 
 build() {
   cd "$pkgname-$pkgver"

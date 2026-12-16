@@ -29,7 +29,7 @@ Ordem sugerida: mais simples → mais complexa; cada versão só sai depois de t
 ### v1.0.0 — Entrega ampla e divulgação
 - [ ] **Publicar no AUR** quando o cadastro reabrir (conta + chave SSH `~/.ssh/id_ed25519_aur`; repo staging `~/aur-publish/exoinput` na 0.2.1 pronta)
 - [ ] **LinuxToys** (pedido ao psygreg: AppImage v0.2.1, Apache-2.0 + NOTICE, daemon precisa de udev/uinput + serviço de usuário)
-- [ ] **Post no Reddit** (texto pronto em inglês; usar a release mais recente)
+- [x] **Post no Reddit** (texto pronto em inglês; usar a release mais recente)
 - [ ] Opcional se a AUR seguir fechada: **repo pacman próprio** (GitHub Pages/Cloudflare Pages) ou archlinuxcn/chaotic
 - [ ] Opcional: build aarch64 / testar em outra distro (Debian/Fedora)
 

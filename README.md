@@ -24,6 +24,7 @@ The AppImage installs neither the udev rule nor the service. To run the daemon a
 git clone https://github.com/skylerzzzzzzzzzzzz/exoinput && cd exoinput/packaging/arch
 makepkg -si
 ```
+An AUR-ready `PKGBUILD` (builds from the GitHub release tarball, `.SRCINFO` included) is in `packaging/aur/`.
 
 **3. `git clone` and build** (needs Rust/cargo)
 ```sh
@@ -46,6 +47,10 @@ cargo build --release -p exoinput-linux -p exoinput-gui -p exoinput-tui
 - As a systemd user service the daemon must inherit the session environment: `HYPRLAND_INSTANCE_SIGNATURE` (Hyprland), `KDE_SESSION_VERSION=6` (kdotool), `WAYLAND_DISPLAY`. If one is missing, per-window profiles fall back to Default. Import them with `systemctl --user import-environment` (or `dbus-update-activation-environment --systemd`) at session start.
 - **Scroll Lock** pauses XMBC (like the real one). `scroll_lock = "all"` (default) passes everything through, `"disabled"` only re-enables buttons mapped to *Disabled*, `"off"` ignores the key. The GUI and TUI show when it is on. The daemon watches keyboards read-only for this one key (it reads no other key).
 - Touch screens and pens are ignored by the daemon. Mouse-like absolute pointers (e.g. a QEMU USB Tablet) are captured and mirrored through a virtual tablet, so they can be remapped too.
+
+## License
+
+MIT — see [`LICENSE`](LICENSE).
 
 ## Status
 

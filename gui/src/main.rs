@@ -89,7 +89,7 @@ fn tui_preview(ui: &mut egui::Ui, roles: Option<&Roles>, border: &str, l: Lang) 
     let tpos = egui::pos2(outer.left() + 12.0, outer.top() - ch / 2.0);
     let tw = p.layout_no_wrap(title.into(), font.clone(), dim).size().x;
     p.rect_filled(egui::Rect::from_min_size(tpos, egui::vec2(tw + 4.0, ch)), 0.0, bg);
-    p.text(tpos + egui::vec2(2.0, 0.0), egui::Align2::LEFT_TOP, title, font.clone(), dim);
+    p.text(tpos + egui::vec2(2.0, 0.0), egui::Align2::LEFT_TOP, title, font.clone(), fg); // título claro sobre a borda apagada, como na TUI
     for (i, name) in ["Default", "Firefox"].iter().enumerate() {
         let row = egui::Rect::from_min_size(egui::pos2(outer.left() + 10.0, outer.top() + 12.0 + ch * i as f32 * 1.2), egui::vec2(outer.width() - 20.0, ch));
         if i == 0 { p.rect_filled(row, 0.0, sel_bg); }

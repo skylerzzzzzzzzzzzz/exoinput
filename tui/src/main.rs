@@ -156,22 +156,27 @@ fn draw(f: &mut Frame, app: &mut App) {
     let st = theme::styles(app.ui.tui_theme.then_some(app.ap.roles.as_ref()).flatten(), look.window.opacity < 1.0);
     let bt = theme::border_type(&look.tui.border);
     f.render_widget(Block::new().style(st.base), f.area());
-    let bordered = |t: String| Block::bordered().border_type(bt).title(t).border_style(st.border).style(st.base);
+    let (cl, cr) = theme::title_caps(bt);
+    let bordered = |t: String| Block::bordered().border_type(bt).border_style(st.border).style(st.base)
+        .title(Line::from(vec![Span::styled(format!("─{cl}"), st.border), Span::styled(t, st.title), Span::styled(cr, st.border)]));
     let [main, foot] = Layout::vertical([Constraint::Min(8), Constraint::Length(3)]).areas(f.area());
     let up = app.live.connected();
-    let help = match (&app.edit, &app.picker, app.settings) {
-        (Some((fl, b)), _, _) => format!("{} {fl:?}: {b}_  {}", l.t("editando", "editing"), l.t("(Enter ok, Esc cancela)", "(Enter ok, Esc cancels)")),
-        (_, Some(_), _) => l.t("↑↓ escolher  Enter usa  m/Esc digitar manualmente", "↑↓ choose  Enter uses  m/Esc type it manually").into(),
-        (_, _, true) => format!("{}  {}", l.t("t tema  u subtema da TUI  m claro/escuro  e seed  i idioma  s/Esc volta  q sair", "t theme  u TUI subtheme  m light/dark  e seed  i language  s/Esc back  q quit"), app.msg),
-        _ => format!("{}  {}", l.t("←→ perfil  espaço liga/desliga  1-5 camada  ↑↓ botão  c tipo  v param  Enter texto  a/d/y perfil  [ ] ordem  p/t/l matcher  w salvar  s config  m claro/escuro  i idioma  q sair",
-            "←→ profile  space on/off  1-5 layer  ↑↓ button  c type  v param  Enter text  a/d/y profile  [ ] order  p/t/l matcher  w save  s settings  m light/dark  i language  q quit"), app.msg),
+    let (help, msg): (String, &str) = match (&app.edit, &app.picker, app.settings) {
+        (Some((fl, b)), _, _) => (format!("{} {fl:?}: {b}_  {}", l.t("editando", "editing"), l.t("(Enter ok, Esc cancela)", "(Enter ok, Esc cancels)")), ""),
+        (_, Some(_), _) => (l.t("↑↓ escolher  Enter usa  m/Esc digitar manualmente", "↑↓ choose  Enter uses  m/Esc type it manually").into(), ""),
+        (_, _, true) => (l.t("t tema  u subtema da TUI  m claro/escuro  e seed  i idioma  s/Esc volta  q sair", "t theme  u TUI subtheme  m light/dark  e seed  i language  s/Esc back  q quit").into(), &app.msg),
+        _ => (l.t("←→ perfil  espaço liga/desliga  1-5 camada  ↑↓ botão  c tipo  v param  Enter texto  a/d/y perfil  [ ] ordem  p/t/l matcher  w salvar  s config  m claro/escuro  i idioma  q sair",
+            "←→ profile  space on/off  1-5 layer  ↑↓ button  c type  v param  Enter text  a/d/y profile  [ ] order  p/t/l matcher  w save  s settings  m light/dark  i language  q quit").into(), &app.msg),
     };
     let hs = if app.err { st.error } else { st.base };
     let mut live = (if up { l.t("● ao vivo", "● live") } else { l.t("○ daemon desligado", "○ daemon off") }).to_string();
     if app.lock_on && app.cfg.scroll_lock != ScrollLock::Off {
         live += if app.cfg.scroll_lock == ScrollLock::All { l.t(" · SCROLL LOCK: ExoInput pausado", " · SCROLL LOCK: ExoInput paused") } else { l.t(" · SCROLL LOCK: desativados voltam", " · SCROLL LOCK: disabled buttons back") };
     }
-    f.render_widget(Paragraph::new(help).style(hs).wrap(Wrap { trim: true }).block(bordered(live)), foot);
+    // btop: a tecla em destaque, a descrição apagada (só nos textos de atalhos; edição, erro e mensagem seguem simples)
+    let hints = app.edit.is_none() && app.picker.is_none() && !app.err;
+    let line = if hints { hint_line(&help, msg, &st) } else { Line::from(format!("{help}  {msg}")).style(hs) };
+    f.render_widget(Paragraph::new(line).style(hs).wrap(Wrap { trim: true }).block(bordered(live)), foot);
     if app.settings {
         let u = &app.ui;
         let mut txt = format!("{}  [u]  {}\n\n{}: {:?}\n{}: {}\nseed: {}\n{}: {}\n{}", l.t("subtema da TUI", "TUI subtheme"), switch_text(u.tui_theme, l), l.t("tema", "theme"), u.theme, l.t("escuro", "dark"), app.ap.dark, u.seed,
@@ -217,10 +222,24 @@ fn draw(f: &mut Frame, app: &mut App) {
         let a = app.prof().layers[layer].get(&BTNS[i]).cloned().unwrap_or(Action::None);
         let name = format!("{:?}", BTNS[i]);
         let lvl = app.pulses.level(&name, now);
-        Row::new(vec![Cell::from(name), Cell::from(edit::describe(&a, l))]).style(st.pulse(lvl, i == app.btn))
+        let act = Cell::from(edit::describe(&a, l));
+        let act = if a == Action::None && i != app.btn && lvl <= 0.0 { act.style(st.dim.add_modifier(Modifier::DIM)) } else { act }; // sem ação: apagado, como o btop faz com o que não importa
+        Row::new(vec![Cell::from(name), act]).style(st.pulse(lvl, i == app.btn))
     }).collect();
-    let head = Row::new([l.t("Botão", "Button"), l.t("Ação", "Action")]).style(st.dim);
+    let head = Row::new([l.t("Botão", "Button"), l.t("Ação", "Action")]).style(st.dim.add_modifier(Modifier::BOLD));
     f.render_widget(Table::new(rows, [Constraint::Length(12), Constraint::Min(20)]).header(head).block(bordered(l.t("Botões", "Buttons").into())), table);
+}
+
+/// "tecla descrição  tecla descrição ...": a tecla em negrito na cor de destaque, a descrição apagada.
+fn hint_line(s: &str, msg: &str, st: &theme::Styles) -> Line<'static> {
+    let mut v = vec![];
+    for seg in s.split("  ").filter(|x| !x.is_empty()) {
+        let k = if seg.starts_with("[ ]") { 3 } else { seg.find(' ').unwrap_or(seg.len()) }; // "[ ] ordem": a tecla é o par de colchetes
+        v.push(Span::styled(seg[..k].to_string(), st.key));
+        v.push(Span::styled(format!("{}  ", &seg[k..]), st.dim));
+    }
+    if !msg.is_empty() { v.push(Span::styled(msg.to_string(), st.base)); }
+    Line::from(v)
 }
 
 /// Chave liga/desliga em texto: `◖━━●◗ ligado` / `◖●━━◗ desligado` (mesma ideia do switch da GUI).
@@ -396,9 +415,12 @@ mod tests {
         let mut a = app();
         assert!(text(&screen(&mut a, 100, 24)).contains('╭'));                                // rounded (padrão)
         a.ap.look.tui.border = "double".into();
-        assert!(text(&screen(&mut a, 100, 24)).contains('╔'));
+        let d = text(&screen(&mut a, 100, 24));
+        assert!(d.contains('╔') && d.contains("╗Perfis╔"));                                    // título encaixado no traço da borda (btop), também no duplo
         a.ap.look.tui.sidebar_width = 40;
         let t = text(&screen(&mut a, 100, 24));
-        assert!(t.lines().find(|l| l.contains("Perfis")).unwrap().find('╗').unwrap() >= 39);  // sidebar mais larga
+        let line = t.lines().find(|l| l.contains("Perfis")).unwrap();
+        let (cs, from) = (line.chars().collect::<Vec<_>>(), line[..line.find("Perfis").unwrap()].chars().count());
+        assert!(from + cs[from..].iter().position(|c| *c == '╗').unwrap() >= 39);            // sidebar mais larga (coluna do canto, depois do título)
     }
 }

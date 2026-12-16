@@ -6,6 +6,8 @@ Per-application profiles, 5 layers, chording, "button held" sequences, wheel rem
 
 ## Install
 
+On **Wayland the window icon comes from the `.desktop` file**, not from the program (winit 0.30 ignores it there), so without one you get the compositor's generic icon. The Arch package installs it; for a plain `cargo build` run `packaging/install-desktop.sh` (per-user, no root). The AppImage needs desktop integration (e.g. AppImageLauncher).
+
 Three ways. With all of them the daemon needs access to `/dev/input` and `/dev/uinput`: `sudo usermod -aG input $USER`, log out and in, then `systemctl --user enable --now exoinput`. The service and the udev rule are installed by the Arch package only; for the others see `packaging/`.
 
 **1. AppImage** (any x86_64 distro with a recent glibc; libGL, Wayland and xkbcommon come from the system)

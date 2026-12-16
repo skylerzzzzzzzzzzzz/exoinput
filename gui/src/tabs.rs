@@ -32,7 +32,7 @@ pub fn scrolling(ui: &mut Ui, p: &mut Profile, l: Lang) {
     unsupported(ui, l.t("Forçar rolagem de páginas/linhas (se o app não respeitar)", "Force Scroll Pages/Lines (if the application does not respond to the setting)"), l);
     ui.add_space(6.0);
     ui.group(|ui| {
-        ui.label(egui::RichText::new(l.t("Rolagem avançada por janela", "Advanced Window Scrolling")).strong());
+        ui.label(egui::RichText::new(l.t("Rolagem avançada por janela", "Advanced Window Scrolling")).family(egui::FontFamily::Name("bold".into())));
         ui.add_enabled_ui(false, |ui| {
             egui::Grid::new("adv_scroll").num_columns(2).show(ui, |ui| {
                 ui.label(l.t("Método", "Scroll Method")); ui.label(l.t("Padrão", "Default")); ui.end_row();

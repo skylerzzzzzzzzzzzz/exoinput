@@ -4,7 +4,8 @@ Ordem de execução (mais simples → mais complexa). Detalhes, limites e histó
 
 ## Fila
 - [x] **1. Fecha-pacote** — PROGRESS limpo (só falta o que falta de verdade) + 2 correções com teste: camada volta ao limite ao trocar de perfil/reload; Scroll Lock solta Held/Chord sem disparar clique; TUI cria a pasta da config ao salvar; combos sem borda
-- [ ] **2. Entrega** — Release no GitHub com AppImage x86_64 (`packaging/appimage/build.sh`), AUR (`packaging/arch/PKGBUILD`) e README de instalação
+- [x] **2. Entrega** — Release GitHub [v0.1.0](https://github.com/skylerzzzzzzzzzzzz/exoinput/releases/tag/v0.1.0) com `exoinput-x86_64.AppImage` (12,3 MB, sha256 conferido); `LICENSE` MIT; `packaging/aur/` com PKGBUILD + `.SRCINFO` (tarball da release, sha256 conferido, `makepkg` buildado na VM: pacote 33 arquivos); README com License/AUR/release
+- [ ] Publicar no AUR (precisa da tua conta + ssh key; `git push` no repo `ssh://aur@aur.archlinux.org/exoinput.git` com `packaging/aur` na raiz)
 - [ ] **3. TUI completa** — abas Rolagem/Opções, menu ⋮, editar Chord/Held (GUI e TUI), `profile_by` editável
 - [ ] **4. Robustez** — repeat cancela ao apertar outro botão/chord (#816/#822), clique rápido (#814), debounce, ordem dos locks sob carga (#820)
 - [ ] **5. Perfis** — `a||b`, regex em título/classe, "só se não tiver janela pai", perfil pela janela sob o cursor no KDE, região da janela

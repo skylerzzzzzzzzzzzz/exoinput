@@ -310,3 +310,10 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 - [x] **Scroll Lock soltando Held/Chord**: `set_lock` reusava o soltar normal do botão, então um Held em espera disparava a ação "Normal" e um Chord bloqueado disparava um clique na hora que o Scroll Lock ligava. Agora `release_locked` solta só o que já estava na saída (tecla/botão presos) sem virar clique.
 - [x] TUI: salvar (`w`) cria a pasta da config se ela foi apagada (a GUI já fazia).
 - [x] Testes novos no core: `switching_to_a_profile_with_fewer_layers_clamps_the_layer`, `scroll_lock_releases_held_and_chord_without_firing_them`. core 78, GUI 11, linux 2, TUI 10.
+
+## Entrega (roadmap 2)
+- [x] **Release GitHub v0.1.0** (repo público `skylerzzzzzzzzzzzz/exoinput`): asset `exoinput-x86_64.AppImage`, 12.315.128 bytes, sha256 `91b6a6db...` conferido com o arquivo local e com o digest da API do GitHub. AppImage gerado na VM Arch com `packaging/appimage/build.sh`; extraído e executado (`usr/bin/exoinput`, `exoinput-gui`, `exoinput-tui` presentes; a TUI inicia e só para por falta de tty).
+- [x] `LICENSE` MIT (copyright `skylerzzzzzzzzzzzz`, 2026), README com seção License e link para a release.
+- [x] **AUR pronto**: `packaging/aur/PKGBUILD` (fonte = tarball `v0.1.0` do GitHub, sha256 `d9f74c68...` conferido baixando o tarball), `.SRCINFO` gerado com `makepkg --printsrcinfo`, `exoinput.install`. Testado na VM: `makepkg -sf --noconfirm` em diretório limpo baixou o tarball, compilou release e gerou `exoinput-0.1.0-1-x86_64.pkg.tar.zst` (10,6 MB, 33 arquivos). Detalhe: o build precisa de mais de 2,3 GB; `/tmp` da VM é tmpfs de 2,9 GB, então usei `BUILDDIR=/home/sky/aurbuild` (não é problema do PKGBUILD, é do ambiente).
+- [ ] **Publicar no AUR**: falta a conta AUR + ssh key do usuário; `packaging/aur` está pronto para `git push` no repo `ssh://aur@aur.archlinux.org/exoinput.git`.
+- [~] Só o AppImage x86_64 foi publicado (sem aarch64/AppImage por distro; o PKGBUILD declara aarch64 mas não foi buildado lá).

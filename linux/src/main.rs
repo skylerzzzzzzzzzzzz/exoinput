@@ -223,7 +223,9 @@ fn handle_device(mut dev: Device, sh: Arc<Shared>) {
                 announce(&sh, &eng, b, true); announce(&sh, &eng, b, false); // a UI segura o brilho por um instante
                 let (press, release) = (eng.handle(b, true), eng.handle(b, false)); // roda não tem "soltar"
                 drop(eng);
-                if press != [Out::Pass] { wheel_mapped = true; o.extend(to_events(&sh, [press, release].concat(), None)); continue; }
+                // roda com "bloquear" desligado: o giro original passa uma vez só (o Pass do soltar sai)
+                let release: Vec<Out> = release.into_iter().filter(|x| *x != Out::Pass).collect();
+                if press != [Out::Pass] { wheel_mapped = true; o.extend(to_events(&sh, [press, release].concat(), Some(ev))); continue; }
             }
             // eventos hi-res duplicam o wheel; somem junto com o mapeado
             if wheel_mapped && t == EventType::RELATIVE && (c == 11 || c == 12) { continue; }

@@ -2,6 +2,7 @@
 """E2E do clique ao vivo: o daemon publica os botões do mouse num socket Unix (core/src/live.rs). Uso: python3 e2e_live.py <xmbc-bin>"""
 import os, select, signal, socket, stat, subprocess, sys, tempfile, time
 from evdev import UInput, InputDevice, AbsInfo, ecodes as e, list_devices
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); import leds; leds.ensure_off()
 
 SOCK = tempfile.mktemp(suffix=".sock")
 CFG = '[default]\nname = "Principal"\n[[default.layers]]\nX1 = { Click = "Right" }\nX2 = "Disabled"\nWheelUp = { Keys = { keys = "a" } }\n'

@@ -3,6 +3,7 @@
 Uso: python3 -u e2e_scroll.py <xmbc-bin>"""
 import os, select, subprocess, sys, tempfile, time
 from evdev import UInput, InputDevice, ecodes as e, list_devices
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); import leds; leds.ensure_off()
 
 MARK = tempfile.mktemp(suffix=".marker")
 CFG = f'''[default]

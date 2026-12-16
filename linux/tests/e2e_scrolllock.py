@@ -3,6 +3,7 @@
 Uso: python3 -u e2e_scrolllock.py <xmbc-bin>"""
 import os, select, socket, subprocess, sys, tempfile, time
 from evdev import UInput, InputDevice, ecodes as e, list_devices
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); import leds; leds.ensure_off()
 
 BASE = '[default]\nname = "Default"\n[[default.layers]]\nX1 = { Click = "Right" }\nX2 = "Disabled"\nMiddle = { Keys = { keys = "c", timing = "During" } }\n'
 kbd = UInput({e.EV_KEY: [e.KEY_SCROLLLOCK, e.KEY_A]}, name="fake scroll keyboard")
@@ -69,4 +70,5 @@ d.lock()
 check("modo off: X1 continua mapeado", d.tap(e.BTN_SIDE) == [(R, 1), (R, 0)])
 check("modo off: X2 continua desativado", d.tap(e.BTN_EXTRA) == [])
 d.stop()
+leds.ensure_off()   # os apertos de Scroll Lock do teste mexem no LED do teclado de verdade: deixa apagado para o próximo
 sys.exit(0 if all(r) else 1)

@@ -3,6 +3,7 @@
 X1 = botão do chord; X2 dentro do chord = tecla a; "Default (No Chord)" = tecla b. Uso: python3 e2e_chord.py <xmbc-bin>"""
 import subprocess, sys, time, tempfile, select
 from evdev import UInput, InputDevice, ecodes as e, list_devices
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); import leds; leds.ensure_off()
 
 CFG = """[default]
 name = "Default"

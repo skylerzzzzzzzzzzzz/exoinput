@@ -160,7 +160,7 @@ fn pick<T: PartialEq + Copy + Debug>(ui: &mut egui::Ui, id: impl std::hash::Hash
 fn params(ui: &mut egui::Ui, id: usize, mut a: Action, l: Lang) -> Action {
     use Action::*;
     match &mut a {
-        Keys { keys, timing } => {
+        Keys { keys, timing, block } => {
             // formato do XMBC ({CTRL}A, {ALT}{F4}, {HOLDMS:50}r) ou ctrl+c; o que não for entendido fica vermelho (o daemon também o registra no log)
             let bad = keyseq::parse(keys).unknown;
             let mut te = egui::TextEdit::singleline(keys).hint_text("{CTRL}A   ctrl+c").desired_width(170.0);
@@ -168,6 +168,7 @@ fn params(ui: &mut egui::Ui, id: usize, mut a: Action, l: Lang) -> Action {
             let r = ui.add(te);
             if !bad.is_empty() { r.on_hover_text(format!("{}: {}", l.t("não entendi", "not understood"), bad.join("  "))); }
             pick(ui, (id, "t"), timing, &TIMINGS);
+            ui.checkbox(block, l.t("Bloquear o botão original", "Block original mouse input")).on_hover_text(l.t("Desmarcado: o botão do mouse passa junto com as teclas (Left -> C dispara Left e C)", "Unticked: the mouse button goes through along with the keys (Left -> C fires Left and C)"));
         }
         Click(b) | DoubleClick(b) | DoubleClickDrag(b) | StickyHold(b) => pick(ui, (id, "b"), b, &BTNS),
         Scroll { dx, dy } => { ui.label("dx"); ui.add(egui::DragValue::new(dx)); ui.label("dy"); ui.add(egui::DragValue::new(dy)); }
@@ -367,6 +368,15 @@ impl App {
                         self.scale_buf = s;
                     });
                     note(ui, l.t("Aumenta ou diminui o app inteiro, texto e botões juntos.", "Makes the whole app bigger or smaller, text and buttons together."));
+                });
+                Self::card(ui, l.t("Teclas simuladas", "Simulated keys"), |ui| {
+                    let mut block = !self.cfg.pass_original;
+                    match &m3 {
+                        Some(r) => { ui.horizontal(|ui| { m3::switch(ui, r, &mut block, false); ui.label(l.t("Bloquear o botão original (Block original mouse input)", "Block original mouse input")); }); }
+                        None => { ui.checkbox(&mut block, l.t("Bloquear o botão original (Block original mouse input)", "Block original mouse input")); }
+                    }
+                    self.cfg.pass_original = !block;
+                    note(ui, l.t("Ligado (padrão do XMBC): Left mapeado para C dispara só o C. Desligado: dispara o Left e o C, em todos os mapeamentos. Vale depois de Aplicar. Cada mapeamento também tem a sua caixa.", "On (XMBC default): Left mapped to C fires only C. Off: fires Left and C, for every mapping. Takes effect after Apply. Each mapping also has its own box."));
                 });
                 Self::card(ui, "Scroll Lock", |ui| {
                     for (m, pt, en) in [(ScrollLock::All, "Pausar o XMBC (padrão do XMBC)", "Pause XMBC (XMBC default)"), (ScrollLock::Disabled, "Só os botões desativados voltam a funcionar", "Only disabled buttons come back"), (ScrollLock::Off, "Nada", "Nothing")] {

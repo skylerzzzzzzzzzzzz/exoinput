@@ -3,6 +3,7 @@
 Uso: python3 -u e2e_tablet.py <xmbc-bin>"""
 import os, select, subprocess, sys, tempfile, time
 from evdev import UInput, InputDevice, AbsInfo, ecodes as e, list_devices
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); import leds; leds.ensure_off()
 
 CFG = '[default]\nname = "Default"\n[[default.layers]]\nLeft = { Keys = { keys = "c" } }\nX1 = { Click = "Right" }\nRight = "Disabled"\n'
 open(cfg := tempfile.mktemp(suffix=".toml"), "w").write(CFG)

@@ -3,6 +3,7 @@
 X1: normal=n, 500ms=a, 1000ms=b, 1500ms=c, todas "During". Uso: python3 e2e_held.py <xmbc-bin>"""
 import subprocess, sys, time, tempfile, select
 from evdev import UInput, InputDevice, ecodes as e, list_devices
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); import leds; leds.ensure_off()
 
 K = lambda k: '{ Keys = { keys = "%s", timing = "During" } }' % k
 CFG = """[default]

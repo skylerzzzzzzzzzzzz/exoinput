@@ -4,6 +4,7 @@ Prova que a tecla que sai pelo dispositivo virtual único chega num cliente, nã
 Requer sessão Wayland (WAYLAND_DISPLAY, XDG_RUNTIME_DIR) e kitty."""
 import os, subprocess, sys, tempfile, time
 from evdev import UInput, ecodes as e
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); import leds; leds.ensure_off()
 
 OUT = "/tmp/xmbc-delivery.txt"
 if os.path.exists(OUT): os.remove(OUT)

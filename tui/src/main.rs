@@ -65,7 +65,7 @@ impl App {
             Field::Matcher(m) => edit::set_matcher(self.prof(), m, s),
             Field::Seed => if theme::parse_hex(&s).is_some() { self.ui.seed = s; self.save_ui() } else { self.msg = self.ui.lang.t("seed inválida (use #RRGGBB)", "invalid seed (use #RRGGBB)").into(); self.err = true },
             Field::Value => match self.action() {
-                Action::Keys { timing, .. } => self.set(Action::Keys { keys: s, timing }),
+                Action::Keys { timing, block, .. } => self.set(Action::Keys { keys: s, timing, block }),
                 Action::Run(_) => self.set(Action::Run(s)),
                 _ => {}
             },
@@ -275,9 +275,9 @@ mod tests {
         for k in [KeyCode::Down, KeyCode::Down, KeyCode::Down] { a.key(k); }
         while !matches!(a.action(), Action::Keys { .. }) { a.key(KeyCode::Char('c')); } // X1 = Keys
         for k in [KeyCode::Enter, KeyCode::Char('a'), KeyCode::Char('b'), KeyCode::Enter] { a.key(k); }
-        assert_eq!(a.action(), Action::Keys { keys: "ab".into(), timing: KeyTiming::Pressed });
+        assert_eq!(a.action(), Action::Keys { keys: "ab".into(), timing: KeyTiming::Pressed, block: true });
         a.key(KeyCode::Char('v'));
-        assert_eq!(a.action(), Action::Keys { keys: "ab".into(), timing: KeyTiming::Released });
+        assert_eq!(a.action(), Action::Keys { keys: "ab".into(), timing: KeyTiming::Released, block: true });
         for _ in 0..8 { a.key(KeyCode::Char('v')); } // 9 timings dão a volta
         a.key(KeyCode::Char('a')); // novo perfil, edita nome
         for k in [KeyCode::Backspace, KeyCode::Char('f'), KeyCode::Enter, KeyCode::Char('p')] { a.key(k); }

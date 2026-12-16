@@ -219,3 +219,13 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 - [~] Limit (marked `shortcut` in code): the state is a count of presses plus the LED at start. If something else flips the LED (another program, `{SCROLLLOCKON}`), the daemon is out of step until the next press. Hot-plugged keyboards do not re-read the LED
 - [~] After Scroll Lock turns on, releasing a button that was pressed *before* it sends a lone release to the system (harmless to apps I know, not tested widely)
 - [ ] `{SCROLLLOCKON}` / `{SCROLLLOCKOFF}` simulated-key tags (XMBC has them) not implemented
+
+## "Block original mouse input" (user: in XMBC, Left -> C fires both Left and C)
+- [x] New option on every Simulated Keys mapping, default **on** (the XMBC default; same as `blockmouse="true"` in its XML): `Keys = { keys = "c", block = false }`. Off = the original button goes through **and** the keys fire (press and release; the button first, then the keys). GUI: a box "Block original mouse input" next to the timing; TUI keeps the value when editing the text. Wheel mappings let the original turn through once
+- [x] **Settings -> Simulated keys**: one switch, `pass_original` in `config.toml` (only written when turned off). Off = no mapping blocks, on top of each mapping's own box. Checked in the KDE VM: switch off + Apply wrote `pass_original = true`, back on + Apply removed it, config identical to before
+- [x] `e2e_block.py` 4/4 x2: blocked = only C; box off = Left and C on press and on release; general switch off = Left and C even with the mapping's box on. Core 69
+- [!] **Not confirmed against the real XMBC**: the saved XML of the user's copy has `blockmouse="true"` for its Left -> C mapping, and my earlier X1/X2 measurements showed the original blocked. So "fires both" in XMBC probably means the box was unticked. To be measured with Left once the XMBC is closed
+- [ ] XMBC's second option, "Block original mouse input only if active window matches profile" (`blockmouseactive`), is not implemented
+- [ ] TUI has no key for the general switch (edit `pass_original` in the TOML)
+- [!] **E2E tests depend on the Scroll Lock LED**: a lit LED makes the daemon start paused and pass everything raw, which looks like a bug (it made 4 tests fail until I found it). Every e2e now runs `tests/leds.py`, which turns the LED off and prints a notice; `e2e_scrolllock` leaves it off
+- [~] `e2e_live` margin shrank: 12.6k-13.2k of 14000 events seen by the test (was ~13.9k). It passes (limit 90%), but the daemon now locks the engine once more per event for the Scroll Lock check, or the KDE session is just taking CPU. Not investigated. `e2e_chord` failed once under load and passed 4/4 on repeat

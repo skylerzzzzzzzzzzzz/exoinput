@@ -3,6 +3,7 @@
 Uso: python3 -u e2e_keys.py <xmbc-bin>"""
 import os, select, subprocess, sys, tempfile, time
 from evdev import UInput, InputDevice, ecodes as e, list_devices
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); import leds; leds.ensure_off()
 
 BTN = {"X1": e.BTN_SIDE, "X2": e.BTN_EXTRA, "Middle": e.BTN_MIDDLE, "Right": e.BTN_RIGHT}
 MAP = {"X1": "{CTRL}A", "X2": "{ALT}{F4}", "Middle": "{PRESS}ab{WAITMS100}{RELEASE}ba", "Right": "{HOLDMS:50}r"}

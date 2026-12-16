@@ -93,7 +93,8 @@ pub enum Action {
     None,                       // "No Change (Don't intercept)": passa o evento original
     Inherit,                    // "Same As Default Profile"
     Disabled,
-    Keys { keys: String, #[serde(default)] timing: KeyTiming },   // ex.: "ctrl+c"
+    /// `block` = "Block original mouse input" do XMBC (padrão: ligado). Desligado, o botão original passa JUNTO com as teclas (Left -> C dispara Left e C).
+    Keys { keys: String, #[serde(default)] timing: KeyTiming, #[serde(default = "yes", skip_serializing_if = "is_true")] block: bool },   // ex.: "{CTRL}A" ou "ctrl+c"
     Chord(ChordCfg),            // enquanto este botão está preso, outro botão usa `map`
     Held(HeldCfg),              // "Button Held": ação diferente conforme quanto tempo o botão ficou preso
     Click(Button),              // "Left Click" etc.: ESPELHA o botão (desce ao pressionar, sobe ao soltar), como o XMBC
@@ -214,6 +215,9 @@ impl Opts {
 #[serde(rename_all = "lowercase")]
 pub enum ProfileBy { #[default] Focus, Cursor }
 
+fn yes() -> bool { true }
+fn is_true(b: &bool) -> bool { *b }
+
 /// Scroll Lock ligado: `All` = o XMBC não mexe em nada (padrão do XMBC); `Disabled` = só os botões "Disabled" voltam a funcionar; `Off` = a tecla não faz nada.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -226,6 +230,9 @@ pub struct Config {
     #[serde(default)] pub profiles: Vec<Profile>,
     #[serde(default)] pub profile_by: ProfileBy,
     #[serde(default, skip_serializing_if = "ScrollLock::is_default")] pub scroll_lock: ScrollLock,
+    /// Interruptor geral de "Block original mouse input": ligado = NENHUM mapeamento de teclas bloqueia o botão original (vale por cima da caixa de cada um).
+    /// Invertido de propósito: `Config::default()` (false) continua bloqueando, como o XMBC.
+    #[serde(default, skip_serializing_if = "is_false")] pub pass_original: bool,
 }
 
 impl Config {
@@ -439,16 +446,18 @@ impl Engine {
             Layer(n) => { if (1..=5).contains(n) { self.layer = *n; } vec![] }
             NextLayer => { self.layer = self.step_layer(true); vec![] }
             PrevLayer => { self.layer = self.step_layer(false); vec![] }
-            Keys { keys, timing } => {
+            Keys { keys, timing, block } => {
                 let k = keys.clone();
-                match timing {
+                let mut o = match timing {
                     KeyTiming::Pressed | KeyTiming::PressedThread | KeyTiming::Both => vec![Out::Tap(k)],
                     KeyTiming::Released | KeyTiming::ReleasedThread => vec![],
                     KeyTiming::During => vec![Out::KeyDown(k)],
                     KeyTiming::Repeat => vec![Out::RepeatStart(k)],
                     KeyTiming::StickyRepeat => vec![if self.toggle(b) { Out::RepeatStart(k) } else { Out::RepeatStop }],
                     KeyTiming::StickyHold => if self.toggle(b) { vec![Out::KeyDown(k)] } else { vec![] }, // desliga ao SOLTAR (medido no XMBC)
-                }
+                };
+                if !*block || self.cfg.pass_original { o.insert(0, Out::Pass); } // o botão original chega primeiro; as teclas saem em seguida (o XMBC as manda numa thread à parte)
+                o
             }
         }
     }
@@ -461,13 +470,17 @@ impl Engine {
             StickyHold(t) if !self.sticky.contains(&b) => vec![Out::Btn(*t, false)], // acabou de desligar
             Scroll { .. } => vec![Out::RepeatStop],
             Slow { sticky: false, .. } => { self.slow = Option::None; vec![] }
-            Keys { keys, timing } => match timing {
-                KeyTiming::Released | KeyTiming::ReleasedThread | KeyTiming::Both => vec![Out::Tap(keys.clone())],
-                KeyTiming::During => vec![Out::KeyUp(keys.clone())],
-                KeyTiming::Repeat => vec![Out::RepeatStop],
-                KeyTiming::StickyHold if !self.sticky.contains(&b) => vec![Out::KeyUp(keys.clone())], // acabou de desligar
-                _ => vec![],
-            },
+            Keys { keys, timing, block } => {
+                let mut o = match timing {
+                    KeyTiming::Released | KeyTiming::ReleasedThread | KeyTiming::Both => vec![Out::Tap(keys.clone())],
+                    KeyTiming::During => vec![Out::KeyUp(keys.clone())],
+                    KeyTiming::Repeat => vec![Out::RepeatStop],
+                    KeyTiming::StickyHold if !self.sticky.contains(&b) => vec![Out::KeyUp(keys.clone())], // acabou de desligar
+                    _ => vec![],
+                };
+                if !*block || self.cfg.pass_original { o.insert(0, Out::Pass); }
+                o
+            }
             _ => vec![],
         }
     }
@@ -554,7 +567,7 @@ Middle = "PrevLayer"
         e.cfg.default.layer_meta = (0..4).map(|_| LayerMeta { skip_cycle: true, ..Default::default() }).collect();
         e.layer = 1; press_release(&mut e, X1); assert_eq!(e.layer, 1);              // todas puladas: fica onde está
     }
-    fn keys(k: &str, t: KeyTiming) -> Action { Action::Keys { keys: k.into(), timing: t } }
+    fn keys(k: &str, t: KeyTiming) -> Action { Action::Keys { keys: k.into(), timing: t, block: true } }
     /// Engine com um único mapeamento X1 na camada 1.
     fn one(a: Action) -> Engine {
         let mut c = Config::default();
@@ -909,5 +922,30 @@ Middle = "PrevLayer"
         let o = e.set_lock(true);
         assert!(o.contains(&Out::KeyUp("a".into())), "{o:?}");                                // tecla não fica presa
         assert_eq!(e.speed(), 1.0);
+    }
+
+    #[test]
+    fn keys_can_let_the_original_button_through() {
+        let cfg = |extra: &str| Config::from_toml(&format!("[default]\nname = \"D\"\n[[default.layers]]\nLeft = {{ Keys = {{ keys = \"c\", timing = \"During\"{extra} }} }}\n")).unwrap();
+        // padrão = bloqueia (como "Block original mouse input" ligado): só a tecla, e o arquivo nem guarda o campo
+        let mut e = Engine::new(cfg(""));
+        assert_eq!(e.handle(Button::Left, true), vec![Out::KeyDown("c".into())]);
+        assert_eq!(e.handle(Button::Left, false), vec![Out::KeyUp("c".into())]);
+        assert!(!toml::to_string(&cfg("")).unwrap().contains("block"));
+        // block = false: o Left passa e a tecla sai junto, no aperto e no soltar
+        let mut e = Engine::new(cfg(", block = false"));
+        assert_eq!(e.handle(Button::Left, true), vec![Out::Pass, Out::KeyDown("c".into())]);
+        assert_eq!(e.handle(Button::Left, false), vec![Out::Pass, Out::KeyUp("c".into())]);
+        assert!(toml::to_string(&cfg(", block = false")).unwrap().contains("block = false"));
+        // interruptor geral (Configurações): vale mesmo com a caixa do mapeamento ligada; desligado, volta ao que cada mapeamento diz
+        let mut c = cfg("");
+        assert!(!c.pass_original && !toml::to_string(&c).unwrap().contains("pass_original"));
+        c.pass_original = true;
+        assert!(toml::to_string(&c).unwrap().contains("pass_original = true"));
+        let mut e = Engine::new(c);
+        assert_eq!(e.handle(Button::Left, true), vec![Out::Pass, Out::KeyDown("c".into())]);
+        e.handle(Button::Left, false);
+        e.cfg.pass_original = false;
+        assert_eq!(e.handle(Button::Left, true), vec![Out::KeyDown("c".into())]);
     }
 }

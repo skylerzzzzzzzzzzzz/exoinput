@@ -22,7 +22,7 @@ pub fn next_kind(a: &Action) -> Action {
     use Action::*;
     match a {
         None => Inherit, Inherit => Disabled, Disabled => Click(Left), Click(_) => DoubleClick(Left), DoubleClick(_) => DoubleClickDrag(Left),
-        DoubleClickDrag(_) => StickyHold(Left), StickyHold(_) => Keys { keys: String::new(), timing: KeyTiming::default() },
+        DoubleClickDrag(_) => StickyHold(Left), StickyHold(_) => Keys { keys: String::new(), timing: KeyTiming::default(), block: true },
         // shortcut: Chord criado vazio, sub-mapa só editável no TOML
         Keys { .. } => Chord(ChordCfg::default()), Chord(_) => Held(HeldCfg::default()), Held(_) => Scroll { dx: 0, dy: -1 },
         // shortcut: Scroll fixo em dy=-1, ajustar dx/dy direto no TOML
@@ -38,7 +38,7 @@ pub fn next_param(a: &Action) -> Action {
     match a {
         Click(b) => Click(next(&BTNS, *b)), DoubleClick(b) => DoubleClick(next(&BTNS, *b)),
         DoubleClickDrag(b) => DoubleClickDrag(next(&BTNS, *b)), StickyHold(b) => StickyHold(next(&BTNS, *b)),
-        Keys { keys, timing } => Keys { keys: keys.clone(), timing: next(&TIMINGS, *timing) },
+        Keys { keys, timing, block } => Keys { keys: keys.clone(), timing: next(&TIMINGS, *timing), block: *block },
         Slow { factor, sticky } => Slow { factor: next(&FACTORS, *factor), sticky: *sticky },
         CycleSpeed(v) => CycleSpeed(CYCLES[(CYCLES.iter().position(|c| *c == &v[..]).unwrap_or(CYCLES.len() - 1) + 1) % CYCLES.len()].to_vec()),
         Media(m) => Media(next(&MEDIA, *m)), Window(w) => Window(next(&WINOPS, *w)),
@@ -65,7 +65,7 @@ pub fn label(a: &Action, l: Lang) -> &'static str {
 pub fn describe(a: &Action, l: Lang) -> String {
     let name = label(a, l);
     match a {
-        Action::Keys { keys, timing } => format!("{name} \"{keys}\" [{timing:?}]"),
+        Action::Keys { keys, timing, block } => format!("{name} \"{keys}\" [{timing:?}]{}", if *block { "" } else { l.t(" + botão original", " + original button") }),
         Action::Run(c) => format!("{name} \"{c}\""),
         Action::Chord(c) => format!("{name} ({} {})", c.map.len(), l.t("entradas", "entries")),
         Action::Held(h) => format!("{name} ({} {})", h.steps.len(), l.t("passos", "steps")),
@@ -189,14 +189,14 @@ mod tests {
         c.profiles[s - 1].matcher.process = Some("steam".into());
         c.profiles[s - 1].scroll.invert = true;
         c.profiles[s - 1].opts.run_command = Some("echo oi".into());
-        set_mapping(&mut c, s, 0, Button::X1, Action::Keys { keys: "ctrl+c".into(), timing: KeyTiming::Pressed });
+        set_mapping(&mut c, s, 0, Button::X1, Action::Keys { keys: "ctrl+c".into(), timing: KeyTiming::Pressed, block: true });
         set_mapping(&mut c, s, 1, Button::Left, Action::Click(Button::Right));
         let text = export_profile(&mut c, s).unwrap();
         let mut d = Config::default();
         let n = import_profile(&mut d, &text).unwrap();
         assert_eq!((n, d.profiles[0].name.as_str(), d.profiles[0].matcher.process.as_deref(), d.profiles[0].scroll.invert), (1, "Jogo", Some("steam"), true));
         assert_eq!(d.profiles[0].opts.run_command.as_deref(), Some("echo oi"));
-        assert_eq!((get_mapping(&mut d, 1, 0, Button::X1), get_mapping(&mut d, 1, 1, Button::Left)), (Action::Keys { keys: "ctrl+c".into(), timing: KeyTiming::Pressed }, Action::Click(Button::Right)));
+        assert_eq!((get_mapping(&mut d, 1, 0, Button::X1), get_mapping(&mut d, 1, 1, Button::Left)), (Action::Keys { keys: "ctrl+c".into(), timing: KeyTiming::Pressed, block: true }, Action::Click(Button::Right)));
         assert!(import_profile(&mut d, "isso nao é toml [[").is_err() && d.profiles.len() == 1); // lixo não entra
         assert_eq!(import_profile(&mut d, "name = \"\"").unwrap(), 2);               // nome vazio ganha um nome
         assert_eq!(d.profiles[1].name, "importado");

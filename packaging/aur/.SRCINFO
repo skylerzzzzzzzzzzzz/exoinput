@@ -1,6 +1,6 @@
 pkgbase = exoinput
 	pkgdesc = X-Mouse Button Control clone: per-app mouse button remapping (X11 and Wayland)
-	pkgver = 0.1.0
+	pkgver = 0.2.0
 	pkgrel = 1
 	url = https://github.com/skylerzzzzzzzzzzzz/exoinput
 	install = exoinput.install
@@ -18,7 +18,7 @@ pkgbase = exoinput
 	optdepends = sway: per-app profiles on sway
 	optdepends = hyprland: per-app profiles on Hyprland
 	optdepends = gnome-shell: per-app profiles on GNOME Wayland need the exoinput-focus extension
-	source = exoinput-0.1.0.tar.gz::https://github.com/skylerzzzzzzzzzzzz/exoinput/archive/refs/tags/v0.1.0.tar.gz
-	sha256sums = 8e4d5132e2f452efdbf70b78ef3f5edbdbab4ce8f0ce997e5906aa88be6ac936
+	source = exoinput-0.2.0.tar.gz::https://github.com/skylerzzzzzzzzzzzz/exoinput/archive/refs/tags/v0.2.0.tar.gz
+	sha256sums = 681ce8d8e1cc0286b0f801d7a283629d988796c8ee889aa703758f4cdeb4f17d
 
 pkgname = exoinput

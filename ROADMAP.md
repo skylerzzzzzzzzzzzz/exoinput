@@ -6,7 +6,7 @@ Ordem de execução (mais simples → mais complexa). Detalhes, limites e histó
 - [x] **1. Fecha-pacote** — PROGRESS limpo (só falta o que falta de verdade) + 2 correções com teste: camada volta ao limite ao trocar de perfil/reload; Scroll Lock solta Held/Chord sem disparar clique; TUI cria a pasta da config ao salvar; combos sem borda
 - [x] **2. Entrega** — Release GitHub [v0.1.0](https://github.com/skylerzzzzzzzzzzzz/exoinput/releases/tag/v0.1.0) com `exoinput-x86_64.AppImage` (12,3 MB, sha256 conferido); `LICENSE` Apache-2.0 + `NOTICE` (crédito "based on ExoInput"); `packaging/aur/` com PKGBUILD + `.SRCINFO` (tarball da release, sha256 conferido, `makepkg` buildado na VM: pacote 33 arquivos); README com License/AUR/release
 - [ ] Publicar no AUR (precisa da tua conta + ssh key; `git push` no repo `ssh://aur@aur.archlinux.org/exoinput.git` com `packaging/aur` na raiz)
-- [ ] **3. TUI completa** — abas Rolagem/Opções, menu ⋮, editar Chord/Held (GUI e TUI), `profile_by` editável
+- [x] **3. TUI completa** — abas Rolagem (`6`)/Opções (`7`), menu ⋮ (`g`), editores de Chord/Held (TUI em tela cheia; GUI em janela `Editar…`), `profile_by` (GUI cartão; TUI `s` → `b`) — limites no PROGRESS
 - [ ] **4. Robustez** — repeat cancela ao apertar outro botão/chord (#816/#822), clique rápido (#814), debounce, ordem dos locks sob carga (#820)
 - [ ] **5. Perfis** — `a||b`, regex em título/classe, "só se não tiver janela pai", perfil pela janela sob o cursor no KDE, região da janela
 - [ ] **6. Ações grandes do XMBC** — Change Movement to Scroll (8 variações), Sticky Left/Right X/Y, travar eixo, Drag to Move/Size Window, Scroll Window; camadas até 10; modificadoras de camada; hotkeys globais; tags `{LAYER}`, `{RUN}`, `{LOCK}`, `{OD}/{OU}/{OR}`, `{SCROLLLOCKON/OFF}`

@@ -12,9 +12,9 @@
 - [x] Simulated Keys com os 9 modos de tempo: comportamento conferido contra o XMBC 2.20.5 em caixa-preta (`docs/xmbc-observed-behaviour.md`); Sticky Hold corrigido (desliga ao soltar)
 - [x] Tecla "tap" com intervalo entre descer e subir (3 ms pedidos; medido 15 ms na VM, o timer da VM é grosso). Teste `e2e.py`: binário antigo 0,0 ms (falha), novo passa
 - [x] Perfil pela janela **sob o cursor** (`profile_by = "cursor"` na config; padrão `focus`). Hyprland testado (`e2e_cursor.py` 4/4: foco numa janela, cursor em outra). X11 escrito, **não testado**. sway, KDE e GNOME caem em foco (sem API de janela sob o cursor)
-- [ ] `profile_by` na TUI e na GUI (hoje só no TOML)
+- [x] `profile_by` editável na GUI (Configurações → Perfil pela janela) e na TUI (Configurações, tecla `b`); o daemon lê ao iniciar (reinicie o serviço para valer)
 - [x] Button Chording completo, **conferido contra o XMBC** em caixa-preta: ação Default (No Chord), bloquear até formar, soltar após N ms, soltar ao mover (`ChordCfg`; TOML: `Chord = { block, unblock_after_ms, unblock_on_move, default, map }`). 18 testes no `core` + `e2e_chord.py` 8/8 no daemon
-- [ ] Chording: editar o sub-mapa e as opções na TUI e na GUI (só TOML)
+- [x] Chording: editar sub-mapa/opções na GUI (resumo + `Editar…` abre janela própria) e na TUI (Enter num mapeamento Chord abre o editor em tela cheia)
 - [x] Sticky (click-drag, teclas presas, repeat)
 - [x] Slow down cursor (pressionado / sticky) e Cycle speed
 - [x] Mídia, operações de janela, Run
@@ -46,7 +46,7 @@
 - [x] Seletor de apps em execução
 - [x] Tema Material 3 (aproximação HSL, não é o HCT completo) + tela de Configurações
 - [x] Visual real num terminal (Konsole na VM; testes em pyte)
-- [ ] Editar o sub-mapa do Chord e o dx/dy do Scroll (hoje só no TOML)
+- [~] TUI: editor do Chord feito; o dx/dy numérico do Scroll continua só no TOML
 - [ ] Renomear perfil existente
 
 ## GUI (egui)
@@ -66,7 +66,7 @@ Correções ao que eu tinha dito antes:
 Ações (a lista inteira tem 135 itens; Windows-only como Charms Bar, Cortana, Flip 3D ficam de fora):
 - [x] No Change, Same As Default, Disable, cliques 1–5, Double Click, roda/tilt, Sticky left/right/middle/4/5, camada N/próxima/anterior, mídia, Run, Slow down (pressed/sticky), Cycle speed, Simulated Keys (9 métodos), Button Chording
 - [x] Button Held (ação por tempo, até 3 passos + Normal Click, "esperar soltar", abort ao mover para Normal ou Last), **conferido contra o XMBC** em caixa-preta. TOML: `Held = { normal, steps = [{ms, action}], wait_release, abort = "Off|Normal|Last" }`. borda do tempo medida (passo vale após N+10 ms). 7 testes no `core` + `e2e_held.py` 12/12 no daemon
-- [ ] Held: editar passos na TUI e na GUI (só TOML)
+- [x] Held: editar passos na GUI (`Editar…` → janela) e na TUI (Enter → editor; `a` adiciona passo, `d` remove; até 3)
 - [ ] Sticky Left Button X-Axis / Y-Axis (Double Click Drag já feito)
 - [ ] Change Movement to Scroll (8 variações: sticky, invertido, travar eixo, ação sem movimento)
 - [ ] Scroll Window Up/Down/Left/Right
@@ -158,7 +158,7 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 - [x] Painel **Informações do perfil** (descrição, título, processo, classe) no rodapé
 - [~] Itens do XMBC que ficaram **desenhados mas desabilitados** (com dica "ainda não disponível no Linux"): rolar por página, forçar páginas/linhas, rolagem avançada por janela, desativar rolagem da janela sob o cursor, aprimorar precisão, ativar janela ao passar o mouse, prender o cursor, teclas de trava de eixo e de camada, não trocar de perfil ao mover, trocar cursor
 - [~] **Não medido no XMBC** (decidi sem medir): cada perfil usa as suas opções, sem herdar do Default; "inverter" e "linhas" só valem na roda sem mapeamento; a velocidade é linear (o Windows usa uma curva)
-- [ ] TUI: ainda **não tem** as abas Scrolling/Options, nem o menu ⋮ (as opções já valem no daemon e dá para editar no TOML: `[default.scroll]`, `[default.opts]`)
+- [x] TUI: abas Rolagem (`6`) e Opções (`7`), menu ⋮ (`g`: copiar, excluir, subir/descer, salvar/carregar em arquivo), editores de Chord/Held (Enter) e perfil pela janela (`s` → `b`)
 - [ ] Botões About/Apply/Close e "Profile:" da barra de baixo do XMBC (nossa barra de cima já tem Salvar/Carregar a config inteira)
 - [ ] Ícones de camada (copiar/trocar/limpar camada) e "Match Type" / "Parent Class" do painel de informações
 
@@ -335,3 +335,13 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 - [x] `visuals()` ganhou `style` + `style_rad`; cartões/separadores no Qt usam linha suave (`mix(outline, surface, 0.55)`) em vez do `outline` forte; DARKLY entries preenchidas, Fusion/Windows lisas com borda. Testes: core 79, GUI 12, linux 2, TUI 10; visto o montante Darkly/Breeze/Fusion/Windows na VM (mensagem com montagem).
 - [x] `docs/look.md`: tabela dos presets e limites.
 - [~] Limites: gradiente do Fusion e bevel duplo do Windows viram 1px de borda; combos continuam sem contorno (pedido anterior) mesmo nesses estilos; `Installed Qt` (qt6ct) não tem widgetStyle e fica no preset neutro; checkbox marcado no Darkly ainda usa a seleção cinza (o Qt pinta de azul).
+
+## TUI completa (roadmap 3: TUI + editores de Chord/Held + profile_by)
+- [x] TUI: abas **Rolagem** (`6`) e **Opções** (`7`) além das camadas 1–5; espaço alterna, Enter edita/digita: `scroll.invert/invert_h/lines` (1..=100), `opts.mouse_speed` Option (1..=20), `ignore_v_ms/ignore_h_ms` Option, `swap_buttons`, `run_command`; `w` salva.
+- [x] TUI: **menu ⋮** (`g`): Copiar, Excluir, Subir, Descer, Salvar perfil em arquivo…, Carregar perfil de arquivo… (caminho digitado; export/import de `core::edit`; padrão `~/.config/exoinput/profiles/`); itens não disponíveis ficam apagados.
+- [x] TUI: **editor de Chord/Button Held** em tela cheia (Enter no mapeamento): Chord = Default (No Chord) com ação aninhada, block, unblock_after_ms, unblock_on_move, move_px e os 9 botões do sub-mapa (`c` tipo, `v` parâmetro, Enter texto/alterna, espaço alterna, Delete limpa entrada); Held = normal, wait_release, abort (Off/Normal/Última), abort_px e até 3 passos (`a` adiciona, `d` remove; ms e ação editáveis). Rodapé mostra só as teclas que valem naquele editor.
+- [x] TUI: **profile_by** em Configurações (`b`): alterna Foco/Cursor e grava o TOML na hora; nota PT/EN avisa que o daemon lê ao iniciar.
+- [x] GUI: **Chord/Held** — a linha mostra resumo + `Editar…` e o formulário abre numa janela própria redimensionável com rolagem (inline esticava a linha e ficava cortado no scroll da tabela). Default/Normal são ações aninhadas editadas pelo mesmo `params()`.
+- [x] GUI: cartão **Perfil pela janela** nas Configurações (chips Janela em foco | Janela sob o cursor) + nota do reinício do daemon.
+- [x] Testes: core 79, GUI 13 (`params_edits_chord_and_held_without_losing_fields`), linux 2, TUI 14 (4 novos). Visto ao vivo na VM: TUI no Konsole (Rolagem, Opções, editor Chord, menu ⋮) e GUI com o modal do Chord e o cartão Perfil pela janela (rodou com config de teste em /tmp; config do usuário intacta).
+- [~] Limites: no TUI o caminho do arquivo é digitado (sem navegador); `profile_by` na TUI grava direto (não espera `w`); Chord/Held aninhados no TUI só trocam tipo/parâmetro pelo ciclo (sem editor recursivo); `dx/dy` do Scroll só no TOML; a janela do editor na GUI aponta pro mapeamento do perfil/camada selecionados na hora.

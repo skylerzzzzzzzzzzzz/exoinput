@@ -250,9 +250,75 @@ fn params(ui: &mut egui::Ui, id: usize, mut a: Action, l: Lang) -> Action {
         Window(w) => pick(ui, (id, "w"), w, &WINOPS),
         Layer(n) => { ui.add(egui::DragValue::new(n).range(1..=5)); }
         Run(s) => { ui.text_edit_singleline(s); }
-        // shortcut: sub-mapa do chord só editável no TOML; construir editor aninhado se for necessário.
-        Chord(m) => { ui.label(format!("{} {}", m.map.len(), l.t("entradas (edite no TOML)", "entries (edit in the TOML)"))); }
-        Held(h) => { ui.label(format!("{} {}", h.steps.len(), l.t("passos (edite no TOML)", "steps (edit in the TOML)"))); }
+        Chord(m) => {
+            // editor aninhado: ações do chord usam o mesmo `params` (ids derivados do id da linha)
+            ui.vertical(|ui| {
+                ui.label(egui::RichText::new(l.t("Default (No Chord)", "Default (No Chord)")).weak());
+                let d = params(ui, id.wrapping_mul(131).wrapping_add(1), (*m.default).clone(), l);
+                *m.default = d;
+                ui.checkbox(&mut m.block, l.t("Bloquear o botão até o chord se definir", "Block original button until chord is set"));
+                ui.horizontal(|ui| {
+                    ui.label(l.t("Soltar após", "Unblock after"));
+                    ui.add(egui::DragValue::new(&mut m.unblock_after_ms).range(0..=10_000).speed(10));
+                    ui.label(l.t("ms (0 = desligado)", "ms (0 = off)"));
+                });
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut m.unblock_on_move, l.t("Soltar ao mover", "Unblock on move"));
+                    ui.add(egui::DragValue::new(&mut m.move_px).range(1..=100));
+                    ui.label("px");
+                });
+                ui.label(egui::RichText::new(l.t("Chord (botão → ação enquanto o principal está preso)", "Chord (button → action while the main button is held)")).weak());
+                for (bi, b) in BTNS.iter().enumerate() {
+                    let mut has = m.map.contains_key(b);
+                    ui.horizontal(|ui| {
+                        if ui.checkbox(&mut has, format!("{b:?}")).changed() {
+                            if has { m.map.insert(*b, Action::Click(*b)); } else { m.map.remove(b); }
+                        }
+                    });
+                    if has {
+                        ui.indent(("chord", id, bi), |ui| {
+                            let cur = m.map.get(b).cloned().unwrap_or(Action::None);
+                            let na = params(ui, id.wrapping_mul(131).wrapping_add(10 + bi), cur.clone(), l);
+                            if na != cur { m.map.insert(*b, na); }
+                        });
+                    }
+                }
+                if !m.map.is_empty() && ui.small_button(l.t("Limpar chord", "Clear chord")).clicked() { m.map.clear(); }
+            });
+        }
+        Held(h) => {
+            ui.vertical(|ui| {
+                ui.label(egui::RichText::new(l.t("Clique normal", "Normal click")).weak());
+                let n = params(ui, id.wrapping_mul(131).wrapping_add(2), (*h.normal).clone(), l);
+                *h.normal = n;
+                ui.checkbox(&mut h.wait_release, l.t("Segurar a última ação até soltar", "Wait for release after the last action"));
+                ui.horizontal(|ui| {
+                    ui.label(l.t("Se mover o mouse", "On mouse move"));
+                    pick(ui, (id, "abort"), &mut h.abort, &[HeldAbort::Off, HeldAbort::Normal, HeldAbort::Last]);
+                    ui.label(">");
+                    ui.add(egui::DragValue::new(&mut h.abort_px).range(1..=100));
+                    ui.label("px");
+                });
+                ui.label(egui::RichText::new(l.t("Passos (ação depois de segurar N ms)", "Steps (action after holding N ms)")).weak());
+                let mut rm: Option<usize> = Option::None; // `None` aqui é a Action::None importada pelo `use Action::*`
+                for (si, st) in h.steps.iter_mut().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::DragValue::new(&mut st.ms).range(1..=60_000).speed(10));
+                        ui.label("ms");
+                        if ui.small_button("−").on_hover_text(l.t("Remover passo", "Remove step")).clicked() { rm = Some(si); }
+                    });
+                    ui.indent(("heldstep", id, si), |ui| {
+                        let na = params(ui, id.wrapping_mul(131).wrapping_add(20 + si), st.action.clone(), l);
+                        st.action = na;
+                    });
+                }
+                if let Some(i) = rm { h.steps.remove(i); }
+                if h.steps.len() < 3 && ui.small_button(l.t("+ passo", "+ step")).clicked() {
+                    h.steps.push(HeldStep { ms: h.steps.last().map_or(500, |s| s.ms.saturating_add(500)), action: Action::None });
+                }
+                if h.steps.is_empty() { ui.label(l.t("Sem passos: o botão faz o clique normal.", "No steps: the button does the normal click.")); }
+            });
+        }
         _ => {}
     }
     a
@@ -279,6 +345,8 @@ struct App {
     /// "Salvar/Carregar perfil em arquivo": (exportar?, caminho digitado)
     file: Option<(bool, String)>,
     picker: Option<MatcherField>,
+    /// Mapeamento aberto na janela do editor de Chord/Button Held (índice em `BTNS`)
+    editor: Option<usize>,
     apps: Vec<WindowInfo>,
     kinds: Vec<Action>,
     msg: String,
@@ -297,7 +365,7 @@ impl App {
         let s0 = ui.scale();
         if (s0 - 1.0).abs() > 1e-4 { ctx.set_zoom_factor(s0); }
         let wake = ctx.clone();
-        Self { cfg, path, seed_buf: ui.seed.clone(), ui, ap: Appearance::new(), font_key: None, settings: false, lock_on: false, applying: None, scale_buf: s0, applied_scale: s0, err: false, sel: 0, layer: 0, file: Option::None, picker: Option::None,
+        Self { cfg, path, seed_buf: ui.seed.clone(), ui, ap: Appearance::new(), font_key: None, settings: false, lock_on: false, applying: None, scale_buf: s0, applied_scale: s0, err: false, sel: 0, layer: 0, file: Option::None, picker: Option::None, editor: Option::None,
             apps: vec![], kinds, msg: String::new(), live: Client::start(move || wake.request_repaint()), pulses: Pulses::default(), live_profile: String::new() }
     }
 
@@ -458,6 +526,15 @@ impl App {
                     tui_preview(ui, self.ui.tui_theme.then_some(self.ap.roles.as_ref()).flatten(), &self.ap.look.tui.border, l);
                     note(ui, l.t("Borda e largura da sidebar da TUI: [tui] no theme.toml", "TUI border and sidebar width: [tui] in theme.toml"));
                 });
+                Self::card(ui, l.t("Perfil pela janela", "Profile by window"), |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        for (v, n) in [(ProfileBy::Focus, l.t("Janela em foco", "Focused window")), (ProfileBy::Cursor, l.t("Janela sob o cursor", "Window under cursor"))] {
+                            let r = match &m3 { Some(r) => m3::chip(ui, r, self.cfg.profile_by == v, n), None => ui.selectable_label(self.cfg.profile_by == v, n) };
+                            if r.clicked() { self.cfg.profile_by = v; }
+                        }
+                    });
+                    note(ui, l.t("Sob o cursor: Hyprland e X11 (X11 sem teste); KDE/GNOME/sway caem no foco. O daemon lê isso ao iniciar: salve/Aplique e reinicie o serviço para valer.", "Under cursor: Hyprland and X11 (X11 untested); KDE/GNOME/sway fall back to focus. The daemon reads this at start: save/Apply and restart the service."));
+                });
                 Self::card(ui, l.t("Escala da interface", "Interface scale"), |ui| {
                     ui.horizontal(|ui| {
                         let mut s = self.scale_buf;
@@ -615,6 +692,7 @@ impl App {
     fn buttons_table(&mut self, ui: &mut egui::Ui) {
         let l = self.ui.lang;
         let (hi, now) = (self.accent(), Instant::now());
+        let mut open_editor: Option<usize> = Option::None;
         egui::Grid::new("btns").striped(false).num_columns(3).spacing([12.0, 8.0]).show(ui, |ui| {
             for (i, b) in BTNS.iter().enumerate() {
                 let name = format!("{b:?}");
@@ -628,7 +706,14 @@ impl App {
                         if ui.selectable_label(disc(k) == disc(&cur), edit::label(k, l)).clicked() && disc(k) != disc(&cur) { next = k.clone(); }
                     }
                 }));
-                let par = ui.horizontal(|ui| { next = params(ui, i, next.clone(), l); });
+                // Chord/Held têm formulário grande: resumo + botão abrindo a janela (senão a linha esticaria demais na tabela)
+                let modal = matches!(cur, Action::Chord(_) | Action::Held(_));
+                let par = ui.horizontal(|ui| {
+                    if modal {
+                        ui.label(edit::describe(&cur, l));
+                        if ui.small_button(l.t("Editar…", "Edit…")).clicked() { open_editor = Some(i); }
+                    } else { next = params(ui, i, next.clone(), l); }
+                });
                 if lvl > 0.0 {
                     let row = first.rect.union(combo.response.rect).union(par.response.rect).expand2(egui::vec2(8.0, 3.0));
                     ui.painter().set(bg, egui::Shape::rect_filled(row, 6.0, hi.gamma_multiply(ROW_TINT * lvl)));
@@ -639,6 +724,25 @@ impl App {
                 if next != cur { edit::set_mapping(&mut self.cfg, self.sel, self.layer, *b, next); }
             }
         });
+        if open_editor.is_some() { self.editor = open_editor; }
+    }
+    /// Editor de Chord/Button Held numa janela à parte (o formulário não cabe na linha da tabela).
+    fn editor_window(&mut self, ctx: &egui::Context) {
+        let Some(i) = self.editor else { return };
+        let l = self.ui.lang;
+        let mut a = edit::get_mapping(&mut self.cfg, self.sel, self.layer, BTNS[i]);
+        let mut open = true;
+        let title = format!("{} · {:?} — {}", edit::label(&a, l), BTNS[i], edit::profile_mut(&mut self.cfg, self.sel).name);
+        let mut changed = false;
+        egui::Window::new(title).open(&mut open).collapsible(false).resizable(true).default_width(430.0).show(ctx, |ui| {
+            egui::ScrollArea::vertical().max_height(460.0).show(ui, |ui| {
+                let na = params(ui, 1_000_000 + i, a.clone(), l);
+                if na != a { a = na; changed = true; }
+            });
+        });
+        let still = matches!(a, Action::Chord(_) | Action::Held(_));
+        if changed { edit::set_mapping(&mut self.cfg, self.sel, self.layer, BTNS[i], a); }
+        if !open || !still { self.editor = Option::None; }
     }
 }
 
@@ -778,6 +882,7 @@ impl eframe::App for App {
         });
         self.picker_window(ctx);
         self.file_window(ctx);
+        self.editor_window(ctx);
     }
 }
 
@@ -858,6 +963,21 @@ mod tests {
     }
 
     /// Adwaita: seleção é pílula cinza (não a cor primária chapada) e o texto continua legível; linhas/cartões mais claros que os controles.
+    #[test]
+    fn params_edits_chord_and_held_without_losing_fields() {
+        let ctx = egui::Context::default();
+        let orig_c = Action::Chord(ChordCfg { block: false, unblock_after_ms: 900, move_px: 7, ..Default::default() });
+        let orig_h = Action::Held(HeldCfg { steps: vec![HeldStep { ms: 500, action: Action::Click(Button::Right) }], ..Default::default() });
+        let (mut c, mut h) = (orig_c.clone(), orig_h.clone());
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            c = params(ui, 7, c.clone(), Lang::En);
+            h = params(ui, 8, h.clone(), Lang::En);
+        });
+        out.textures_delta.clear(); // sem renderer no teste; senão o epaint reclama do delta não aplicado
+        assert_eq!(c, orig_c, "chord perdeu campos ao desenhar o editor");
+        assert_eq!(h, orig_h, "held perdeu campos ao desenhar o editor");
+    }
+
     #[test]
     fn qt_application_styles_drive_widget_geometry() {
         use exoinput_core::system::Style;

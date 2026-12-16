@@ -11,8 +11,13 @@ use exoinput_core::edit::{self, MatcherField, BTNS};
 use exoinput_core::live::{Client, Live, Pulses};
 use exoinput_core::look::Appearance;
 
+/// Onde a edição de ação acontece: o mapeamento selecionado ou uma ação interna de Chord/Held.
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Field { Value, Name, Matcher(MatcherField), Seed }
+enum Target { Main, ChordDefault, ChordMap(Button), HeldNormal, HeldStep(usize) }
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Field { Value(Target), Name, Matcher(MatcherField), Seed, ScrollLines, OptSpeed, OptIgnV, OptIgnH, OptRun, File(bool),
+    ChordUnblock, ChordMovePx, HeldAbortPx, HeldStepMs(usize) }
 
 pub struct App {
     cfg: Config,
@@ -21,8 +26,11 @@ pub struct App {
     settings: bool,
     err: bool,
     sel: usize,   // 0 = default, i = profiles[i-1]
-    layer: usize, // 0..5
+    layer: usize, // 0..7 (0-4 camadas, 5 rolagem, 6 opções)
     btn: usize,
+    row: usize,   // linha selecionada nas abas Rolagem/Opções e no editor de Chord/Held
+    menu: Option<usize>, // ⋮ aberto, item selecionado
+    act_edit: bool, // editor de Chord/Held aberto
     edit: Option<(Field, String)>,
     picker: Option<(Vec<String>, usize)>, // processos GUI; Enter preenche o matcher process
     msg: String,
@@ -36,8 +44,8 @@ pub struct App {
 
 impl App {
     fn new(cfg: Config, path: String) -> Self {
-        Self { cfg, ui: UiConfig::load(), ap: Appearance::new(), settings: false, err: false, sel: 0, layer: 0, btn: 0, edit: Option::None, picker: Option::None,
-            msg: String::new(), path, live: Client::start(|| {}), pulses: Pulses::default(), live_profile: String::new(), lock_on: false }
+        Self { cfg, ui: UiConfig::load(), ap: Appearance::new(), settings: false, err: false, sel: 0, layer: 0, btn: 0, row: 0, menu: Option::None, act_edit: false,
+            edit: Option::None, picker: Option::None, msg: String::new(), path, live: Client::start(|| {}), pulses: Pulses::default(), live_profile: String::new(), lock_on: false }
     }
     fn prof(&mut self) -> &mut Profile { edit::profile_mut(&mut self.cfg, self.sel) }
     fn action(&mut self) -> Action { edit::get_mapping(&mut self.cfg, self.sel, self.layer, BTNS[self.btn]) }
@@ -60,22 +68,201 @@ impl App {
         self.ap.update(&self.ui);
         self.pulses.active(Instant::now())
     }
+    /// Gravação atômica (temporário + rename): o daemon recarrega ao ver o arquivo mudar e não pode pegar um pela metade.
+    fn save_cfg(&mut self) -> Result<(), String> {
+        let t = toml::to_string_pretty(&self.cfg).map_err(|e| e.to_string())?;
+        let tmp = format!("{}.tmp", self.path);
+        if let Some(d) = std::path::Path::new(&self.path).parent() { let _ = std::fs::create_dir_all(d); }
+        std::fs::write(&tmp, t).and_then(|_| std::fs::rename(&tmp, &self.path)).map_err(|e| e.to_string())
+    }
+    fn target_action(&mut self, t: Target) -> Action {
+        match t {
+            Target::Main => self.action(),
+            Target::ChordDefault => match self.action() { Action::Chord(c) => *c.default, o => o },
+            Target::ChordMap(b) => match self.action() { Action::Chord(c) => c.map.get(&b).cloned().unwrap_or(Action::None), o => o },
+            Target::HeldNormal => match self.action() { Action::Held(h) => *h.normal, o => o },
+            Target::HeldStep(i) => match self.action() { Action::Held(h) => h.steps.get(i).map(|s| s.action.clone()).unwrap_or(Action::None), o => o },
+        }
+    }
+    fn target_set(&mut self, t: Target, a: Action) {
+        if t == Target::Main { self.set(a); return; }
+        let mut top = self.action();
+        match (&mut top, t) {
+            (Action::Chord(c), Target::ChordDefault) => c.default = Box::new(a),
+            (Action::Chord(c), Target::ChordMap(b)) => { if a == Action::None { c.map.remove(&b); } else { c.map.insert(b, a); } }
+            (Action::Held(h), Target::HeldNormal) => h.normal = Box::new(a),
+            (Action::Held(h), Target::HeldStep(i)) => if let Some(s) = h.steps.get_mut(i) { s.action = a; }
+            _ => return,
+        }
+        self.set(top);
+    }
+    fn chord(&mut self, f: impl FnOnce(&mut ChordCfg)) {
+        if let Action::Chord(mut c) = self.action() { f(&mut c); self.set(Action::Chord(c)); }
+    }
+    fn held(&mut self, f: impl FnOnce(&mut HeldCfg)) {
+        if let Action::Held(mut h) = self.action() { f(&mut h); self.set(Action::Held(h)); }
+    }
+    fn open_value(&mut self, t: Target) {
+        match self.target_action(t) {
+            Action::Keys { keys, .. } | Action::Run(keys) => self.edit = Some((Field::Value(t), keys)),
+            _ => {}
+        }
+    }
+    fn parse_num(&mut self, s: &str) -> Option<u32> {
+        let n = s.trim().parse().ok();
+        if n.is_none() { let l = self.ui.lang; self.say(Err(l.t("número inválido (use inteiro)", "invalid number (use an integer)").into())); }
+        n
+    }
     fn commit(&mut self, f: Field, s: String) {
         match f {
             Field::Name => self.prof().name = s,
             Field::Matcher(m) => edit::set_matcher(self.prof(), m, s),
             Field::Seed => if theme::parse_hex(&s).is_some() { self.ui.seed = s; self.save_ui() } else { self.msg = self.ui.lang.t("seed inválida (use #RRGGBB)", "invalid seed (use #RRGGBB)").into(); self.err = true },
-            Field::Value => match self.action() {
-                Action::Keys { timing, block, .. } => self.set(Action::Keys { keys: s, timing, block }),
-                Action::Run(_) => self.set(Action::Run(s)),
+            Field::Value(t) => match self.target_action(t) {
+                Action::Keys { timing, block, .. } => self.target_set(t, Action::Keys { keys: s, timing, block }),
+                Action::Run(_) => self.target_set(t, Action::Run(s)),
                 _ => {}
             },
+            Field::ScrollLines => if let Some(n) = self.parse_num(&s) { self.prof().scroll.lines = n.clamp(1, 100); },
+            Field::OptSpeed => if let Some(n) = self.parse_num(&s) { self.prof().opts.mouse_speed = Some(n.clamp(1, 20) as u8); },
+            Field::OptIgnV => if let Some(n) = self.parse_num(&s) { self.prof().opts.ignore_v_ms = Some(n); },
+            Field::OptIgnH => if let Some(n) = self.parse_num(&s) { self.prof().opts.ignore_h_ms = Some(n); },
+            Field::OptRun => self.prof().opts.run_command = Some(s).filter(|c| !c.is_empty()),
+            Field::File(export) => {
+                let p = expand_home(&s);
+                let l = self.ui.lang;
+                let r: Result<String, String> = if export {
+                    edit::export_profile(&mut self.cfg, self.sel).and_then(|t| {
+                        if let Some(d) = std::path::Path::new(&p).parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
+                        std::fs::write(&p, t).map_err(|e| e.to_string())
+                    }).map(|_| l.t("perfil salvo", "profile saved").to_string())
+                } else {
+                    std::fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|t| edit::import_profile(&mut self.cfg, &t))
+                        .map(|n| { self.sel = n; l.t("perfil carregado", "profile loaded").to_string() })
+                };
+                let r = r.map_err(|e| format!("{s}: {e}"));
+                match &r { Ok(m) => self.say(Ok(m.as_str())), Err(e) => self.say(Err(e.clone())) }
+            }
+            Field::ChordUnblock => if let Some(n) = self.parse_num(&s) { self.chord(|c| c.unblock_after_ms = n); },
+            Field::ChordMovePx => if let Some(n) = self.parse_num(&s) { self.chord(|c| c.move_px = n); },
+            Field::HeldAbortPx => if let Some(n) = self.parse_num(&s) { self.held(|h| h.abort_px = n); },
+            Field::HeldStepMs(i) => if let Some(n) = self.parse_num(&s) { self.held(|h| if let Some(st) = h.steps.get_mut(i) { st.ms = n; }); },
         }
     }
     fn open_matcher(&mut self, f: MatcherField) {
         let m = self.prof().matcher.clone();
         let cur = match f { MatcherField::Process => m.process, MatcherField::Title => m.title, MatcherField::Class => m.class };
         self.edit = Some((Field::Matcher(f), cur.unwrap_or_default()));
+    }
+    fn pane_rows(&self) -> usize { if self.layer == 5 { 3 } else { 5 } }
+    fn pane_enter(&mut self) {
+        match (self.layer, self.row) {
+            (5, 0) => { let p = self.prof(); p.scroll.invert = !p.scroll.invert; }
+            (5, 1) => { let p = self.prof(); p.scroll.invert_h = !p.scroll.invert_h; }
+            (5, _) => { let v = self.prof().scroll.lines; self.edit = Some((Field::ScrollLines, v.to_string())); }
+            (6, 0) => if let Some(v) = self.prof().opts.mouse_speed { self.edit = Some((Field::OptSpeed, v.to_string())); },
+            (6, 1) => if let Some(v) = self.prof().opts.ignore_v_ms { self.edit = Some((Field::OptIgnV, v.to_string())); },
+            (6, 2) => if let Some(v) = self.prof().opts.ignore_h_ms { self.edit = Some((Field::OptIgnH, v.to_string())); },
+            (6, 3) => { let p = self.prof(); p.opts.swap_buttons = !p.opts.swap_buttons; }
+            (6, _) => if let Some(c) = self.prof().opts.run_command.clone() { self.edit = Some((Field::OptRun, c)); },
+            _ => {}
+        }
+    }
+    fn pane_space(&mut self) {
+        match (self.layer, self.row) {
+            (5, 0) => { let p = self.prof(); p.scroll.invert = !p.scroll.invert; }
+            (5, 1) => { let p = self.prof(); p.scroll.invert_h = !p.scroll.invert_h; }
+            (6, 0) => { let p = self.prof(); p.opts.mouse_speed = if p.opts.mouse_speed.is_some() { None } else { Some(10) }; }
+            (6, 1) => { let p = self.prof(); p.opts.ignore_v_ms = if p.opts.ignore_v_ms.is_some() { None } else { Some(200) }; }
+            (6, 2) => { let p = self.prof(); p.opts.ignore_h_ms = if p.opts.ignore_h_ms.is_some() { None } else { Some(400) }; }
+            (6, 3) => { let p = self.prof(); p.opts.swap_buttons = !p.opts.swap_buttons; }
+            (6, _) => { let p = self.prof(); p.opts.run_command = if p.opts.run_command.is_some() { None } else { Some(String::new()) }; }
+            _ => {}
+        }
+    }
+    fn menu_enabled(&self, i: usize) -> bool {
+        match i { 1 => self.sel > 0, 2 => self.sel > 1, 3 => self.sel > 0 && self.sel < self.cfg.profiles.len(), _ => true }
+    }
+    fn menu_run(&mut self, i: usize) {
+        if !self.menu_enabled(i) { return; }
+        match i {
+            0 => self.sel = edit::copy_profile(&mut self.cfg, self.sel),
+            1 => self.sel = edit::delete_profile(&mut self.cfg, self.sel),
+            2 => self.sel = edit::move_profile(&mut self.cfg, self.sel, true),
+            3 => self.sel = edit::move_profile(&mut self.cfg, self.sel, false),
+            4 => {
+                let n: String = edit::profile_mut(&mut self.cfg, self.sel).name.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).collect();
+                self.edit = Some((Field::File(true), profiles_dir().join(format!("{n}.toml")).display().to_string()));
+            }
+            _ => self.edit = Some((Field::File(false), profiles_dir().display().to_string() + "/")),
+        }
+    }
+    fn editor_key(&mut self, k: KeyCode) {
+        match self.action() {
+            Action::Chord(_) => self.chord_key(k),
+            Action::Held(_) => self.held_key(k),
+            _ => self.act_edit = false,
+        }
+    }
+    fn chord_key(&mut self, k: KeyCode) {
+        let row = self.row.min(13);
+        let target = if row == 0 { Some(Target::ChordDefault) } else if row >= 5 { Some(Target::ChordMap(BTNS[row - 5])) } else { None };
+        match k {
+            KeyCode::Esc => { self.act_edit = false; self.row = 0; }
+            KeyCode::Up => self.row = (row + 13) % 14,
+            KeyCode::Down => self.row = (row + 1) % 14,
+            KeyCode::Char('c') if target.is_some() => { let t = target.unwrap(); let a = edit::next_kind(&self.target_action(t)); self.target_set(t, a); }
+            KeyCode::Char('v') if target.is_some() => { let t = target.unwrap(); let a = edit::next_param(&self.target_action(t)); self.target_set(t, a); }
+            KeyCode::Char('x') if target.is_some() => { let t = target.unwrap(); if let Action::Slow { factor, sticky } = self.target_action(t) { self.target_set(t, Action::Slow { factor, sticky: !sticky }); } }
+            KeyCode::Enter => match row {
+                0 => self.open_value(Target::ChordDefault),
+                1 => self.chord(|c| c.block = !c.block),
+                2 => if let Action::Chord(c) = self.action() { self.edit = Some((Field::ChordUnblock, c.unblock_after_ms.to_string())); },
+                3 => self.chord(|c| c.unblock_on_move = !c.unblock_on_move),
+                4 => if let Action::Chord(c) = self.action() { self.edit = Some((Field::ChordMovePx, c.move_px.to_string())); },
+                r => self.open_value(Target::ChordMap(BTNS[r - 5])),
+            },
+            KeyCode::Char(' ') => match row { 1 => self.chord(|c| c.block = !c.block), 3 => self.chord(|c| c.unblock_on_move = !c.unblock_on_move), _ => {} },
+            KeyCode::Backspace | KeyCode::Delete if row >= 5 => self.target_set(Target::ChordMap(BTNS[row - 5]), Action::None),
+            _ => {}
+        }
+    }
+    fn held_key(&mut self, k: KeyCode) {
+        let steps = match self.action() { Action::Held(h) => h.steps.len(), _ => 0 };
+        let n = 4 + steps * 2;
+        let row = self.row.min(n - 1);
+        let target = if row == 0 { Some(Target::HeldNormal) } else if row >= 4 && (row - 4) % 2 == 1 { Some(Target::HeldStep((row - 4) / 2)) } else { None };
+        match k {
+            KeyCode::Esc => { self.act_edit = false; self.row = 0; }
+            KeyCode::Up => self.row = (row + n - 1) % n,
+            KeyCode::Down => self.row = (row + 1) % n,
+            KeyCode::Char('c') if target.is_some() => { let t = target.unwrap(); let a = edit::next_kind(&self.target_action(t)); self.target_set(t, a); }
+            KeyCode::Char('v') if target.is_some() => { let t = target.unwrap(); let a = edit::next_param(&self.target_action(t)); self.target_set(t, a); }
+            KeyCode::Char('x') if target.is_some() => { let t = target.unwrap(); if let Action::Slow { factor, sticky } = self.target_action(t) { self.target_set(t, Action::Slow { factor, sticky: !sticky }); } }
+            KeyCode::Char('a') if steps < 3 => {
+                let ms = 500 * (steps as u32 + 1);
+                self.held(|h| h.steps.push(HeldStep { ms, action: Action::None }));
+                self.row = 4 + steps * 2;
+            }
+            KeyCode::Char('d') if row >= 4 && steps > 0 => {
+                let i = (row - 4) / 2;
+                self.held(|h| { if i < h.steps.len() { h.steps.remove(i); } });
+                self.row = row.min(4 + (steps - 1) * 2 - 1);
+            }
+            KeyCode::Enter => match row {
+                0 => self.open_value(Target::HeldNormal),
+                1 => self.held(|h| h.wait_release = !h.wait_release),
+                2 => self.held(|h| h.abort = match h.abort { HeldAbort::Off => HeldAbort::Normal, HeldAbort::Normal => HeldAbort::Last, HeldAbort::Last => HeldAbort::Off }),
+                3 => if let Action::Held(h) = self.action() { self.edit = Some((Field::HeldAbortPx, h.abort_px.to_string())); },
+                r if (r - 4) % 2 == 0 => {
+                    let i = (r - 4) / 2;
+                    if let Action::Held(h) = self.action() { if let Some(s) = h.steps.get(i) { self.edit = Some((Field::HeldStepMs(i), s.ms.to_string())); } }
+                }
+                r => self.open_value(Target::HeldStep((r - 4) / 2)),
+            },
+            KeyCode::Char(' ') if row == 1 => self.held(|h| h.wait_release = !h.wait_release),
+            _ => {}
+        }
     }
     /// Retorna true para sair.
     pub fn key(&mut self, k: KeyCode) -> bool {
@@ -99,6 +286,17 @@ impl App {
             }
             return false;
         }
+        if let Some(i) = &mut self.menu {
+            match k {
+                KeyCode::Up => *i = (*i + 5) % 6,
+                KeyCode::Down => *i = (*i + 1) % 6,
+                KeyCode::Esc | KeyCode::Char('g') => self.menu = Option::None,
+                KeyCode::Enter => { let i = *i; self.menu = Option::None; self.menu_run(i); }
+                _ => {}
+            }
+            return false;
+        }
+        if self.act_edit { self.editor_key(k); return false; }
         if k == KeyCode::Char('u') { self.ui.tui_theme = !self.ui.tui_theme; self.save_ui(); return false; } // subtema da TUI liga/desliga, em qualquer tela
         if k == KeyCode::Char('i') { self.ui.lang = self.ui.lang.other(); self.save_ui(); return false; } // idioma, em qualquer tela
         if self.settings {
@@ -106,6 +304,11 @@ impl App {
                 KeyCode::Char('t') => { self.ui.theme = match self.ui.theme { theme::ThemeKind::Default => theme::ThemeKind::Material3, theme::ThemeKind::Material3 => theme::ThemeKind::Matugen, theme::ThemeKind::Matugen => theme::ThemeKind::Gtk, theme::ThemeKind::Gtk => theme::ThemeKind::Qt, theme::ThemeKind::Qt => theme::ThemeKind::Default }; self.save_ui() }
                 KeyCode::Char('d') | KeyCode::Char('m') => self.flip_dark(),
                 KeyCode::Char('e') => self.edit = Some((Field::Seed, self.ui.seed.clone())),
+                KeyCode::Char('b') => {
+                    self.cfg.profile_by = match self.cfg.profile_by { ProfileBy::Focus => ProfileBy::Cursor, ProfileBy::Cursor => ProfileBy::Focus };
+                    let r = self.save_cfg(); let l = self.ui.lang;
+                    self.say(r.map(|_| l.t("salvo", "saved")));
+                }
                 KeyCode::Esc | KeyCode::Char('s') => self.settings = false,
                 KeyCode::Char('q') => return true,
                 _ => {}
@@ -117,18 +320,27 @@ impl App {
             KeyCode::Char('q') => return true,
             KeyCode::Char('s') => self.settings = true,
             KeyCode::Char('m') => self.flip_dark(), // claro/escuro
-            KeyCode::Up => self.btn = (self.btn + 8) % 9,
-            KeyCode::Down => self.btn = (self.btn + 1) % 9,
-            KeyCode::Left => self.sel = (self.sel + n - 1) % n,
-            KeyCode::Right => self.sel = (self.sel + 1) % n,
-            KeyCode::Char(c @ '1'..='5') => self.layer = c as usize - '1' as usize,
-            KeyCode::Char('c') => { let a = edit::next_kind(&self.action()); self.set(a) }
-            KeyCode::Char('v') => { let a = edit::next_param(&self.action()); self.set(a) }
-            KeyCode::Enter => match self.action() { Action::Keys { keys: s, .. } | Action::Run(s) => self.edit = Some((Field::Value, s)), _ => {} },
-            KeyCode::Char('x') => if let Action::Slow { factor, sticky } = self.action() { self.set(Action::Slow { factor, sticky: !sticky }) },
+            KeyCode::Char('g') => self.menu = Some(0),
+            KeyCode::Up if self.layer < 5 => self.btn = (self.btn + 8) % 9,
+            KeyCode::Down if self.layer < 5 => self.btn = (self.btn + 1) % 9,
+            KeyCode::Up => self.row = (self.row + self.pane_rows() - 1) % self.pane_rows(),
+            KeyCode::Down => self.row = (self.row + 1) % self.pane_rows(),
+            KeyCode::Left => { self.sel = (self.sel + n - 1) % n; self.row = 0; },
+            KeyCode::Right => { self.sel = (self.sel + 1) % n; self.row = 0; },
+            KeyCode::Char(c @ '1'..='7') => { self.layer = c as usize - '1' as usize; self.row = 0; }
+            KeyCode::Char('c') if self.layer < 5 => { let a = edit::next_kind(&self.action()); self.set(a) }
+            KeyCode::Char('v') if self.layer < 5 => { let a = edit::next_param(&self.action()); self.set(a) }
+            KeyCode::Enter if self.layer < 5 => match self.action() {
+                Action::Keys { .. } | Action::Run(_) => self.open_value(Target::Main),
+                Action::Chord(_) | Action::Held(_) => { self.act_edit = true; self.row = 0; }
+                _ => {}
+            },
+            KeyCode::Enter => self.pane_enter(),
+            KeyCode::Char('x') if self.layer < 5 => if let Action::Slow { factor, sticky } = self.action() { self.set(Action::Slow { factor, sticky: !sticky }) },
             KeyCode::Char('a') => { self.sel = edit::add_profile(&mut self.cfg, self.ui.lang); self.edit = Some((Field::Name, self.ui.lang.t("novo", "new").into())); }
             KeyCode::Char('d') => self.sel = edit::delete_profile(&mut self.cfg, self.sel),
             KeyCode::Char('y') => self.sel = edit::copy_profile(&mut self.cfg, self.sel),
+            KeyCode::Char(' ') if self.layer >= 5 => self.pane_space(),
             KeyCode::Char(' ') if self.sel > 0 => { let p = self.prof(); p.disabled = !p.disabled; }
             KeyCode::Char('[') => self.sel = edit::move_profile(&mut self.cfg, self.sel, true),
             KeyCode::Char(']') => self.sel = edit::move_profile(&mut self.cfg, self.sel, false),
@@ -140,8 +352,7 @@ impl App {
             KeyCode::Char('l') if self.sel > 0 => self.open_matcher(MatcherField::Class),
             KeyCode::Char('w') => {
                 // erros de escrita viram mensagem; nunca derrubam a TUI com edições não salvas
-                // gravação atômica (temporário + rename): o daemon recarrega ao ver o arquivo mudar e não pode pegar um pela metade
-                let r = toml::to_string_pretty(&self.cfg).map_err(|e| e.to_string()).and_then(|t| { let tmp = format!("{}.tmp", self.path); if let Some(d) = std::path::Path::new(&self.path).parent() { let _ = std::fs::create_dir_all(d); } std::fs::write(&tmp, t).and_then(|_| std::fs::rename(&tmp, &self.path)).map_err(|e| e.to_string()) });
+                let r = self.save_cfg();
                 let l = self.ui.lang;
                 self.say(r.map(|_| l.t("salvo", "saved")));
             }
@@ -165,14 +376,26 @@ fn draw(f: &mut Frame, app: &mut App) {
         Block::bordered().border_type(bt).border_style(st.border).style(st.base).title(Line::from(v))
     };
     let lbl = |s: &str| vec![Span::styled(s.to_string(), st.title)];
+    let bold = Style::new().add_modifier(Modifier::BOLD);
     let [main, foot] = Layout::vertical([Constraint::Min(8), Constraint::Length(3)]).areas(f.area());
     let up = app.live.connected();
+    let chord_edit = app.act_edit && matches!(app.action(), Action::Chord(_)); // `action()` pede &mut, então calcule antes do match emprestar `app`
     let (help, msg): (String, &str) = match (&app.edit, &app.picker, app.settings) {
         (Some((fl, b)), _, _) => (format!("{} {fl:?}: {b}_  {}", l.t("editando", "editing"), l.t("(Enter ok, Esc cancela)", "(Enter ok, Esc cancels)")), ""),
         (_, Some(_), _) => (l.t("↑↓ escolher  Enter usa  m/Esc digitar manualmente", "↑↓ choose  Enter uses  m/Esc type it manually").into(), ""),
-        (_, _, true) => (l.t("t tema  u subtema da TUI  m claro/escuro  e seed  i idioma  s/Esc volta  q sair", "t theme  u TUI subtheme  m light/dark  e seed  i language  s/Esc back  q quit").into(), &app.msg),
-        _ => (l.t("←→ perfil  espaço liga/desliga  1-5 camada  ↑↓ botão  c tipo  v param  Enter texto  a/d/y perfil  [ ] ordem  p/t/l matcher  w salvar  s config  m claro/escuro  i idioma  q sair",
-            "←→ profile  space on/off  1-5 layer  ↑↓ button  c type  v param  Enter text  a/d/y profile  [ ] order  p/t/l matcher  w save  s settings  m light/dark  i language  q quit").into(), &app.msg),
+        (_, _, true) => (l.t("t tema  u subtema da TUI  m claro/escuro  e seed  b perfil por  i idioma  s/Esc volta  q sair",
+            "t theme  u TUI subtheme  m light/dark  e seed  b profile by  i language  s/Esc back  q quit").into(), &app.msg),
+        _ if chord_edit => (l.t("↑↓ campo  c tipo  v parâmetro  Enter texto/alterna  espaço alterna  Delete limpa chord  Esc volta",
+            "↑↓ field  c type  v param  Enter text/toggle  space toggle  Delete clears chord  Esc back").into(), &app.msg),
+        _ if app.act_edit => (l.t("↑↓ campo  c tipo  v parâmetro  Enter texto/alterna  espaço alterna  a passo  d remove passo  Esc volta",
+            "↑↓ field  c type  v param  Enter text/toggle  space toggle  a add step  d remove step  Esc back").into(), &app.msg),
+        _ if app.menu.is_some() => (l.t("↑↓ escolher  Enter executa  Esc fecha", "↑↓ choose  Enter run  Esc close").into(), &app.msg),
+        _ if app.layer == 5 => (l.t("↑↓ campo  espaço liga/desliga  Enter valor  1-5 camada  6 rolagem  7 opções  ←→ perfil  w salvar  s config  i idioma  q sair",
+            "↑↓ field  space on/off  Enter value  1-5 layer  6 scrolling  7 options  ←→ profile  w save  s settings  i language  q quit").into(), &app.msg),
+        _ if app.layer == 6 => (l.t("↑↓ campo  espaço liga/desliga  Enter valor  1-5 camada  6 rolagem  7 opções  ←→ perfil  w salvar  s config  i idioma  q sair",
+            "↑↓ field  space on/off  Enter value  1-5 layer  6 scrolling  7 options  ←→ profile  w save  s settings  i language  q quit").into(), &app.msg),
+        _ => (l.t("←→ perfil  espaço liga/desliga  1-5 camada  6 rolagem  7 opções  ↑↓ botão  c tipo  v param  Enter texto/editar  a/d/y perfil  [ ] ordem  g menu ⋮  p/t/l matcher  w salvar  s config  m claro/escuro  i idioma  q sair",
+            "←→ profile  space on/off  1-5 layer  6 scrolling  7 options  ↑↓ button  c type  v param  Enter text/edit  a/d/y profile  [ ] order  g ⋮ menu  p/t/l matcher  w save  s settings  m light/dark  i language  q quit").into(), &app.msg),
     };
     let hs = if app.err { st.error } else { st.base };
     let live = (if up { l.t("● ao vivo", "● live") } else { l.t("○ daemon desligado", "○ daemon off") }).to_string();
@@ -188,8 +411,10 @@ fn draw(f: &mut Frame, app: &mut App) {
     f.render_widget(Paragraph::new(line).style(hs).wrap(Wrap { trim: true }).block(bordered(status)), foot);
     if app.settings {
         let u = &app.ui;
-        let mut txt = format!("{}  [u]  {}\n\n{}: {:?}\n{}: {}\nseed: {}\n{}: {}\n{}", l.t("subtema da TUI", "TUI subtheme"), switch_text(u.tui_theme, l), l.t("tema", "theme"), u.theme, l.t("escuro", "dark"), app.ap.dark, u.seed,
+        let mut txt = format!("{}  [u]  {}\n\n{}: {:?}\n{}: {}\nseed: {}\n{}: {}\n{}: {} ({})\n{}", l.t("subtema da TUI", "TUI subtheme"), switch_text(u.tui_theme, l), l.t("tema", "theme"), u.theme, l.t("escuro", "dark"), app.ap.dark, u.seed,
             l.t("idioma", "language"), if l == Lang::Pt { "PT" } else { "EN" },
+            l.t("perfil por", "profile by"), match app.cfg.profile_by { ProfileBy::Focus => l.t("foco", "focus"), ProfileBy::Cursor => l.t("cursor", "cursor") },
+            l.t("o daemon lê ao iniciar; reinicie para valer", "the daemon reads it at start; restart to apply"),
             l.t("(aproximação HSL do Material 3, não o HCT completo; use matugen para o real)", "(HSL approximation of Material 3, not the full HCT; use matugen for the real one)"));
         if let Some(o) = app.ap.sys_origin(l).filter(|_| u.theme.is_system()) { txt += &format!("\n{}: {o}", l.t("cores de", "colors from")); }
         if let Some(p) = app.ap.source() { txt += &format!("\n{}: {}", l.t("cores de", "colors from"), p.display()); }
@@ -200,6 +425,43 @@ fn draw(f: &mut Frame, app: &mut App) {
     if let Some((list, i)) = &app.picker {
         let rows: Vec<ListItem> = list.iter().enumerate().map(|(n, s)| ListItem::new(s.clone()).style(if n == *i { st.selected } else { st.base })).collect();
         f.render_widget(List::new(rows).block(bordered(lbl(l.t("Apps gráficos em execução", "Running graphical apps")))), main);
+        return;
+    }
+    if app.act_edit {
+        let a = app.action();
+        let pname = app.prof().name.clone();
+        let mut items: Vec<(String, String)> = vec![];
+        match &a {
+            Action::Chord(c) => {
+                items.push((l.t("Padrão (sem chord)", "Default (No Chord)").into(), edit::describe(&c.default, l)));
+                items.push((l.t("Bloquear botão original", "Block original button").into(), switch_text(c.block, l)));
+                items.push((l.t("Desbloquear após (ms, 0 = desliga)", "Unblock after (ms, 0 = off)").into(), c.unblock_after_ms.to_string()));
+                items.push((l.t("Desbloquear ao mover", "Unblock on move").into(), switch_text(c.unblock_on_move, l)));
+                items.push((l.t("Mover (px)", "Move (px)").into(), c.move_px.to_string()));
+                for b in BTNS {
+                    items.push((format!("{} {b:?}", l.t("Chord com", "Chord with")), c.map.get(&b).map_or_else(|| l.t("— (nenhum)", "— (none)").into(), |x| edit::describe(x, l))));
+                }
+            }
+            Action::Held(h) => {
+                items.push((l.t("Normal (clique normal)", "Normal (normal click)").into(), edit::describe(&h.normal, l)));
+                items.push((l.t("Esperar soltar", "Wait for release").into(), switch_text(h.wait_release, l)));
+                items.push((l.t("Abortar ao mover", "Abort on move").into(), match h.abort { HeldAbort::Off => l.t("Desligado", "Off"), HeldAbort::Normal => l.t("Normal", "Normal"), HeldAbort::Last => l.t("Última", "Last") }.into()));
+                items.push((l.t("Abortar após mover (px)", "Abort after move (px)").into(), h.abort_px.to_string()));
+                for (i, s) in h.steps.iter().enumerate() {
+                    items.push((format!("{} {} — ms", l.t("Passo", "Step"), i + 1), s.ms.to_string()));
+                    items.push((format!("{} {} — {}", l.t("Passo", "Step"), i + 1, l.t("ação", "action")), edit::describe(&s.action, l)));
+                }
+            }
+            _ => {}
+        }
+        let sel = app.row;
+        let visible = main.height.saturating_sub(3) as usize;
+        let off = sel.saturating_sub(visible.saturating_sub(1));
+        let rows: Vec<Row> = items.iter().enumerate().skip(off).take(visible).map(|(i, (k, v))|
+            Row::new([Cell::from(k.clone()), Cell::from(v.clone()).style(bold)]).style(if i == sel { st.selected } else { st.base })).collect();
+        let head = Row::new([l.t("Campo", "Field"), l.t("Valor", "Value")]).style(st.key);
+        let title = format!("{} · {} · {:?}", edit::label(&a, l), pname, BTNS[app.btn]);
+        f.render_widget(Table::new(rows, [Constraint::Length(34), Constraint::Min(20)]).header(head).block(bordered(lbl(&title))), main);
         return;
     }
     let [side, right] = Layout::horizontal([Constraint::Length(look.tui.sidebar_width.min(main.width / 2)), Constraint::Min(20)]).areas(main);
@@ -218,26 +480,68 @@ fn draw(f: &mut Frame, app: &mut App) {
     }).collect();
     f.render_widget(List::new(items).block(bordered(lbl(l.t("Perfis", "Profiles")))), side);
 
-    // direita: abas de camada (com o nome do perfil e o matcher no título) e a tabela de botões
+    // direita: abas (camadas + rolagem/opções, com o nome do perfil e o matcher no título) e a tabela
     let [tabs, table] = Layout::vertical([Constraint::Length(3), Constraint::Min(5)]).areas(right);
     let layer = app.layer;
+    let sel_row = app.row;
     let m = app.prof().matcher.clone();
     let d = |o: &Option<String>| o.clone().unwrap_or("-".into());
     let title = format!("{} · process={} title={} class={}", app.prof().name, d(&m.process), d(&m.title), d(&m.class));
-    let names: Vec<String> = (1..=5).map(|n| format!("{} {n}", l.t("Camada", "Layer"))).collect();
+    let names: Vec<String> = (1..=7).map(|n| match n {
+        6 => l.t("Rolagem", "Scrolling").to_string(),
+        7 => l.t("Opções", "Options").to_string(),
+        _ => format!("{} {n}", l.t("Camada", "Layer")),
+    }).collect();
     f.render_widget(Tabs::new(names).select(layer).style(st.dim).highlight_style(st.selected).block(bordered(lbl(&title))), tabs);
     let now = Instant::now();
-    let bold = Style::new().add_modifier(Modifier::BOLD);
-    let rows: Vec<Row> = (0..9).map(|i| {
-        let a = app.prof().layers[layer].get(&BTNS[i]).cloned().unwrap_or(Action::None);
-        let name = format!("{:?}", BTNS[i]);
-        let lvl = app.pulses.level(&name, now);
-        let act = Cell::from(edit::describe(&a, l)).style(bold);
-        let act = if a == Action::None && i != app.btn && lvl <= 0.0 { act.style(st.dim.add_modifier(Modifier::DIM)) } else { act }; // sem ação: apagado, como o btop faz com o que não importa
-        Row::new(vec![Cell::from(name).style(bold), act]).style(st.pulse(lvl, i == app.btn))
-    }).collect();
-    let head = Row::new([l.t("Botão", "Button"), l.t("Ação", "Action")]).style(st.key);
-    f.render_widget(Table::new(rows, [Constraint::Length(12), Constraint::Min(20)]).header(head).block(bordered(lbl(l.t("Botões", "Buttons")))), table);
+    if layer >= 5 {
+        let p = app.prof();
+        let row_style = |i: usize| if i == sel_row { st.selected } else { st.base };
+        let mut rows: Vec<Row> = vec![];
+        if layer == 5 {
+            rows.push(Row::new([Cell::from(l.t("Inverter rolagem da roda", "Invert mouse wheel scrolling")), Cell::from(switch_text(p.scroll.invert, l)).style(bold)]).style(row_style(0)));
+            rows.push(Row::new([Cell::from(l.t("Inverter rolagem horizontal (tilt)", "Invert horizontal (tilt) scrolling")), Cell::from(switch_text(p.scroll.invert_h, l)).style(bold)]).style(row_style(1)));
+            rows.push(Row::new([Cell::from(l.t("Linhas por giro da roda (3 = sistema)", "Lines per wheel notch (3 = system)")), Cell::from(p.scroll.lines.to_string()).style(bold)]).style(row_style(2)));
+        } else {
+            let off = l.t("desligado", "off");
+            rows.push(Row::new([Cell::from(l.t("Sobrescrever velocidade do mouse (1-20)", "Override mouse speed (1-20)")), Cell::from(p.opts.mouse_speed.map_or(off.to_string(), |v| v.to_string())).style(bold)]).style(row_style(0)));
+            rows.push(Row::new([Cell::from(l.t("Ignorar rolagem vertical repetida (ms)", "Ignore repeated vertical scroll (ms)")), Cell::from(p.opts.ignore_v_ms.map_or(off.to_string(), |v| v.to_string())).style(bold)]).style(row_style(1)));
+            rows.push(Row::new([Cell::from(l.t("Ignorar rolagem horizontal repetida (ms)", "Ignore repeated horizontal scroll (ms)")), Cell::from(p.opts.ignore_h_ms.map_or(off.to_string(), |v| v.to_string())).style(bold)]).style(row_style(2)));
+            rows.push(Row::new([Cell::from(l.t("Trocar botões primário e secundário", "Switch primary and secondary mouse buttons")), Cell::from(if p.opts.swap_buttons { l.t("Trocados", "Switched") } else { l.t("Padrão", "Default") }).style(bold)]).style(row_style(3)));
+            rows.push(Row::new([Cell::from(l.t("Executar comando ao ativar o perfil", "Run command when profile is activated")), Cell::from(p.opts.run_command.as_ref().map_or(off.to_string(), |c| format!("\"{c}\""))).style(bold)]).style(row_style(4)));
+        }
+        let head = Row::new([l.t("Opção", "Option"), l.t("Valor", "Value")]).style(st.key);
+        let ptitle = if layer == 5 { l.t("Rolagem", "Scrolling") } else { l.t("Opções", "Options") };
+        f.render_widget(Table::new(rows, [Constraint::Length(42), Constraint::Min(12)]).header(head).block(bordered(lbl(ptitle))), table);
+    } else {
+        let rows: Vec<Row> = (0..9).map(|i| {
+            let a = app.prof().layers[layer].get(&BTNS[i]).cloned().unwrap_or(Action::None);
+            let name = format!("{:?}", BTNS[i]);
+            let lvl = app.pulses.level(&name, now);
+            let act = Cell::from(edit::describe(&a, l)).style(bold);
+            let act = if a == Action::None && i != app.btn && lvl <= 0.0 { act.style(st.dim.add_modifier(Modifier::DIM)) } else { act }; // sem ação: apagado, como o btop faz com o que não importa
+            Row::new(vec![Cell::from(name).style(bold), act]).style(st.pulse(lvl, i == app.btn))
+        }).collect();
+        let head = Row::new([l.t("Botão", "Button"), l.t("Ação", "Action")]).style(st.key);
+        f.render_widget(Table::new(rows, [Constraint::Length(12), Constraint::Min(20)]).header(head).block(bordered(lbl(l.t("Botões", "Buttons")))), table);
+    }
+    if let Some(mi) = app.menu {
+        let items: [(&str, bool); 6] = [
+            (l.t("Copiar", "Copy"), true),
+            (l.t("Excluir", "Delete"), app.menu_enabled(1)),
+            (l.t("Subir", "Move up"), app.menu_enabled(2)),
+            (l.t("Descer", "Move down"), app.menu_enabled(3)),
+            (l.t("Salvar perfil em arquivo…", "Save profile to file…"), true),
+            (l.t("Carregar perfil de arquivo…", "Load profile from file…"), true),
+        ];
+        let w = 38.min(main.width.saturating_sub(2));
+        let h = (items.len() as u16 + 2).min(main.height);
+        let area = Rect::new(main.x + (main.width - w) / 2, main.y + (main.height - h) / 2, w, h);
+        f.render_widget(Clear, area);
+        let rows: Vec<ListItem> = items.iter().enumerate().map(|(i, (s, on))|
+            ListItem::new(format!(" {s}")).style(if i == mi { st.selected } else if *on { st.base } else { st.dim })).collect();
+        f.render_widget(List::new(rows).block(bordered(lbl(l.t("Ações do perfil", "Profile actions")))), area);
+    }
 }
 
 /// "tecla descrição  tecla descrição ...": a tecla em negrito na cor de destaque, a descrição apagada.
@@ -255,6 +559,14 @@ fn hint_line(s: &str, msg: &str, st: &theme::Styles) -> Line<'static> {
 /// Chave liga/desliga em texto: `◖━━●◗ ligado` / `◖●━━◗ desligado` (mesma ideia do switch da GUI).
 fn switch_text(on: bool, l: Lang) -> String {
     if on { format!("◖━━●◗ {}", l.t("LIGADO", "ON")) } else { format!("◖●━━◗ {}", l.t("DESLIGADO", "OFF")) }
+}
+
+fn profiles_dir() -> std::path::PathBuf {
+    UiConfig::path().and_then(|p| p.parent().map(|d| d.join("profiles"))).unwrap_or_else(|| "profiles".into())
+}
+
+fn expand_home(p: &str) -> String {
+    match (p.strip_prefix("~/"), std::env::var("HOME")) { (Some(r), Ok(h)) => format!("{h}/{r}"), _ => p.into() }
 }
 
 fn main() -> std::io::Result<()> {
@@ -467,5 +779,167 @@ mod tests {
         a.lock_on = true;                                                           // scroll_lock padrão = All
         let (fg, _, m) = at(&screen(&mut a, 110, 26), "ExoInput pausado");
         assert_eq!(fg, role(r.error)); assert!(m.contains(Modifier::BOLD), "aviso de pausa em erro");
+    }
+
+    fn tmp(name: &str) -> String {
+        let p = std::env::temp_dir().join(format!("exoinput-tui-{name}-{}.toml", std::process::id()));
+        let _ = std::fs::remove_file(&p);
+        p.display().to_string()
+    }
+
+    #[test]
+    fn scrolling_and_options_edit_and_save() {
+        let mut a = app();
+        let path = tmp("scroll_opts");
+        a.path = path.clone();
+        a.key(KeyCode::Char('6'));
+        assert_eq!(a.layer, 5);
+        a.key(KeyCode::Enter); // inverter
+        a.key(KeyCode::Down); a.key(KeyCode::Enter); // inverter horizontal
+        a.key(KeyCode::Down); a.key(KeyCode::Enter); // linhas
+        a.key(KeyCode::Backspace); a.key(KeyCode::Char('5')); a.key(KeyCode::Enter);
+        assert_eq!((a.cfg.default.scroll.invert, a.cfg.default.scroll.invert_h, a.cfg.default.scroll.lines), (true, true, 5));
+        let t = text(&screen(&mut a, 110, 26));
+        assert!(t.contains("Rolagem") && t.contains("Inverter rolagem da roda"));
+        a.key(KeyCode::Char('7'));
+        assert_eq!((a.layer, a.row), (6, 0));
+        a.key(KeyCode::Char(' ')); // mouse_speed liga em 10
+        a.key(KeyCode::Enter); for _ in 0..2 { a.key(KeyCode::Backspace); } a.key(KeyCode::Char('8')); a.key(KeyCode::Enter);
+        a.key(KeyCode::Down); a.key(KeyCode::Char(' ')); // ignore_v = 200
+        a.key(KeyCode::Down); a.key(KeyCode::Char(' ')); // ignore_h = 400
+        a.key(KeyCode::Down); a.key(KeyCode::Enter);     // swap
+        a.key(KeyCode::Down); a.key(KeyCode::Char(' ')); a.key(KeyCode::Enter); // run_command
+        for c in "echo oi".chars() { a.key(KeyCode::Char(c)); }
+        a.key(KeyCode::Enter);
+        assert_eq!((a.cfg.default.opts.ignore_v_ms, a.cfg.default.opts.ignore_h_ms, a.cfg.default.opts.swap_buttons, a.cfg.default.opts.run_command.as_deref()),
+            (Some(200), Some(400), true, Some("echo oi")));
+        let t = text(&screen(&mut a, 110, 26));
+        assert!(t.contains("Opções") && t.contains("Sobrescrever velocidade do mouse"));
+        a.key(KeyCode::Char('w'));
+        assert!(!a.err, "{}", a.msg);
+        let c = Config::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(c.default.scroll, a.cfg.default.scroll);
+        assert_eq!(c.default.opts, a.cfg.default.opts);
+        assert_eq!(c.default.scroll.lines, 5);
+        assert_eq!(c.default.opts.mouse_speed, Some(8));
+        // limites
+        a.commit(Field::ScrollLines, "300".into()); assert_eq!(a.cfg.default.scroll.lines, 100);
+        a.commit(Field::OptSpeed, "0".into()); assert_eq!(a.cfg.default.opts.mouse_speed, Some(1));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn menu_saves_and_loads_profile_file() {
+        let mut a = app();
+        a.cfg.profiles.push(Profile { name: "Game".into(), scroll: Scroll { invert: true, ..Default::default() }, ..Default::default() });
+        a.sel = 1;
+        a.key(KeyCode::Char('g'));
+        assert_eq!(a.menu, Some(0));
+        let t = text(&screen(&mut a, 110, 26));
+        for s in ["Ações do perfil", "Copiar", "Excluir", "Salvar perfil em arquivo…", "Carregar perfil de arquivo…"] { assert!(t.contains(s), "faltou {s:?} em\n{t}"); }
+        a.key(KeyCode::Up); assert_eq!(a.menu, Some(5));
+        a.key(KeyCode::Esc); assert_eq!(a.menu, None);
+        a.key(KeyCode::Char('g'));
+        for _ in 0..4 { a.key(KeyCode::Down); }
+        assert_eq!(a.menu, Some(4));
+        a.key(KeyCode::Enter);
+        assert!(matches!(a.edit, Some((Field::File(true), _))), "{:?}", a.edit);
+        let path = tmp("menu");
+        if let Some((_, b)) = &mut a.edit { *b = path.clone(); }
+        a.key(KeyCode::Enter);
+        assert!(a.edit.is_none() && !a.err, "{}", a.msg);
+        let saved = std::fs::read_to_string(&path).unwrap();
+        assert!(saved.contains("name = \"Game\"") && saved.contains("invert = true"), "{saved}");
+        a.key(KeyCode::Char('g'));
+        for _ in 0..5 { a.key(KeyCode::Down); }
+        assert_eq!(a.menu, Some(5));
+        a.key(KeyCode::Enter);
+        assert!(matches!(a.edit, Some((Field::File(false), _))), "{:?}", a.edit);
+        if let Some((_, b)) = &mut a.edit { *b = path.clone(); }
+        a.key(KeyCode::Enter);
+        assert!(a.edit.is_none() && !a.err, "{}", a.msg);
+        assert_eq!((a.cfg.profiles.len(), a.sel, a.cfg.profiles[1].name.as_str()), (2, 2, "Game"));
+        assert!(a.cfg.profiles[1].scroll.invert);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn chord_and_held_editors_roundtrip() {
+        let mut a = app();
+        edit::set_mapping(&mut a.cfg, 0, 0, Button::Left, Action::Chord(ChordCfg::default()));
+        a.key(KeyCode::Enter);
+        assert!(a.act_edit);
+        let t = text(&screen(&mut a, 110, 26));
+        assert!(t.contains("Combinação de botões (Chording)") && t.contains("Padrão (sem chord)") && t.contains("Chord com WheelRight"), "{t}");
+        for _ in 0..7 { a.key(KeyCode::Char('c')); } // None -> Keys
+        a.key(KeyCode::Enter); a.key(KeyCode::Char('a')); a.key(KeyCode::Char('b')); a.key(KeyCode::Enter);
+        a.key(KeyCode::Down); a.key(KeyCode::Enter); // block off
+        a.key(KeyCode::Down); a.key(KeyCode::Enter); for _ in 0..3 { a.key(KeyCode::Backspace); } for c in "1200".chars() { a.key(KeyCode::Char(c)); } a.key(KeyCode::Enter);
+        a.key(KeyCode::Down); a.key(KeyCode::Enter); // unblock_on_move off
+        a.key(KeyCode::Down); a.key(KeyCode::Enter); a.key(KeyCode::Backspace); a.key(KeyCode::Char('9')); a.key(KeyCode::Enter);
+        a.key(KeyCode::Down); for _ in 0..3 { a.key(KeyCode::Char('c')); } // Left chord = Click(Left)
+        if let Action::Chord(c) = a.action() { assert_eq!(c.map.get(&Button::Left), Some(&Action::Click(Button::Left))); } else { panic!() }
+        a.key(KeyCode::Delete);
+        if let Action::Chord(c) = a.action() { assert!(c.map.is_empty(), "Delete limpa a entrada"); } else { panic!() }
+        for _ in 0..8 { a.key(KeyCode::Down); } // linha WheelRight
+        for _ in 0..3 { a.key(KeyCode::Char('c')); }
+        a.key(KeyCode::Char('v')); // Click(Left) -> Click(Right)
+        a.key(KeyCode::Esc);
+        assert!(!a.act_edit);
+        let mut map = std::collections::HashMap::new();
+        map.insert(Button::WheelRight, Action::Click(Button::Right));
+        let chord = ChordCfg { map, default: Box::new(Action::Keys { keys: "ab".into(), timing: KeyTiming::Pressed, block: true }), block: false, unblock_after_ms: 1200, unblock_on_move: false, move_px: 9 };
+        assert_eq!(a.action(), Action::Chord(chord.clone()));
+
+        edit::set_mapping(&mut a.cfg, 0, 0, Button::Left, Action::Held(HeldCfg::default()));
+        a.key(KeyCode::Enter);
+        assert!(a.act_edit);
+        for _ in 0..7 { a.key(KeyCode::Char('c')); } // normal -> Keys
+        a.key(KeyCode::Enter); a.key(KeyCode::Char('x')); a.key(KeyCode::Enter);
+        a.key(KeyCode::Down); a.key(KeyCode::Enter); // wait_release off
+        a.key(KeyCode::Down); a.key(KeyCode::Enter); a.key(KeyCode::Enter); // abort Off -> Normal -> Last
+        a.key(KeyCode::Down); a.key(KeyCode::Enter); a.key(KeyCode::Backspace); a.key(KeyCode::Char('8')); a.key(KeyCode::Enter);
+        a.key(KeyCode::Char('a')); // passo 1: 500 ms
+        a.key(KeyCode::Enter); for _ in 0..3 { a.key(KeyCode::Backspace); } for c in "700".chars() { a.key(KeyCode::Char(c)); } a.key(KeyCode::Enter);
+        a.key(KeyCode::Down); for _ in 0..3 { a.key(KeyCode::Char('c')); } // Click(Left)
+        a.key(KeyCode::Char('a')); a.key(KeyCode::Char('a')); // passos 2 e 3
+        if let Action::Held(h) = a.action() { assert_eq!(h.steps.iter().map(|s| s.ms).collect::<Vec<_>>(), vec![700, 1000, 1500]); } else { panic!() }
+        a.key(KeyCode::Char('a')); // máximo 3
+        if let Action::Held(h) = a.action() { assert_eq!(h.steps.len(), 3); } else { panic!() }
+        a.key(KeyCode::Char('d')); // remove o passo selecionado (o 3º)
+        a.key(KeyCode::Esc);
+        let held = HeldCfg { normal: Box::new(Action::Keys { keys: "x".into(), timing: KeyTiming::Pressed, block: true }),
+            steps: vec![HeldStep { ms: 700, action: Action::Click(Button::Left) }, HeldStep { ms: 1000, action: Action::None }],
+            wait_release: false, abort: HeldAbort::Last, abort_px: 8 };
+        assert_eq!(a.action(), Action::Held(held.clone()));
+
+        edit::set_mapping(&mut a.cfg, 0, 0, Button::Right, Action::Chord(chord.clone()));
+        let back = Config::from_toml(&toml::to_string_pretty(&a.cfg).unwrap()).unwrap();
+        let mut back = back;
+        assert_eq!(edit::get_mapping(&mut back, 0, 0, Button::Left), Action::Held(held));
+        assert_eq!(edit::get_mapping(&mut back, 0, 0, Button::Right), Action::Chord(chord));
+    }
+
+    #[test]
+    fn profile_by_toggles_and_persists() {
+        let mut a = app();
+        let path = tmp("profile_by");
+        a.path = path.clone();
+        a.key(KeyCode::Char('s'));
+        assert!(a.settings);
+        let t = text(&screen(&mut a, 100, 24));
+        assert!(t.contains("perfil por") && t.contains("foco") && t.contains("reinicie"), "{t}");
+        a.key(KeyCode::Char('b'));
+        assert_eq!(a.cfg.profile_by, ProfileBy::Cursor);
+        assert!(!a.err, "{}", a.msg);
+        let saved = Config::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(saved.profile_by, ProfileBy::Cursor);
+        a.ui.lang = Lang::En;
+        let t = text(&screen(&mut a, 100, 24));
+        assert!(t.contains("profile by") && t.contains("cursor") && t.contains("restart"), "{t}");
+        a.key(KeyCode::Char('b'));
+        assert_eq!(a.cfg.profile_by, ProfileBy::Focus);
+        assert_eq!(Config::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap().profile_by, ProfileBy::Focus);
+        let _ = std::fs::remove_file(&path);
     }
 }

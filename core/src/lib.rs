@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
 pub mod apps;
+pub mod keyseq;
 pub mod edit;
 pub mod theme;
 pub mod look;

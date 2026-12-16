@@ -14,6 +14,8 @@ O que está feito, parcial ou pendente item a item fica em [`PROGRESS.md`](PROGR
 
 - **UI cleanup**: one font size, full-screen settings with back arrow, interface scale, open-theme.toml button, English README. Done; see `PROGRESS.md`.
 
+- **Do manual do XMBC** (detalhes em `PROGRESS.md`): até 10 camadas, `a||b` e regex no casamento de perfil, hotkeys globais, travar/inverter eixo, curva de velocidade do Windows, filtro de bounce.
+
 ## Depois
 - Macros do XMBC (`{CTRL}`, `{WAIT}`, `{HOLD}`…) e atrasos acumulados.
 - Editar Chording e Button Held (linha do tempo dos passos) na GUI e na TUI.

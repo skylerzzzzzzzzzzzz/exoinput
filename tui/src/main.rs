@@ -250,6 +250,7 @@ mod tests {
     use super::*;
     use ratatui::backend::TestBackend;
     fn app() -> App {
+        std::env::set_var("XMBC_SOCK", "/nonexistent/xmbc-test.sock"); // não conecta no daemon de quem roda os testes (a tela diria "ao vivo")
         let mut a = App::new(Config::default(), "x".into());
         a.ui = UiConfig { lang: Lang::Pt, ..UiConfig::default() };
         a.ap = Appearance::with_path(None);   // não lê o theme.toml de quem roda os testes

@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::{thread, time::Duration};
 use xmbc_core::edit::describe;
+use xmbc_core::keyseq::{self, Step};
 use xmbc_core::live::Live;
 use xmbc_core::theme::Lang;
 use xmbc_core::*;
@@ -29,13 +30,44 @@ fn now_ms() -> u64 {
     T0.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
 }
 
-/// Tap com pausa entre descer e subir. Esvazia `pending` antes para manter a ordem dos eventos.
-fn emit_tap(sh: &Shared, pending: &mut Vec<InputEvent>, keys: &[KeyCode]) {
-    let mut out = sh.out.lock().unwrap();
-    let _ = out.emit(&[std::mem::take(pending), down(keys)].concat());
-    drop(out);
-    thread::sleep(Duration::from_millis(TAP_MS));
-    let _ = sh.out.lock().unwrap().emit(&up(keys));
+/// Nome do keyseq (sufixo evdev: `leftctrl`, `a`, `btn_left`) -> código.
+fn code(n: &str) -> Option<KeyCode> {
+    let u = n.to_uppercase();
+    (if u.starts_with("BTN_") { u } else { format!("KEY_{u}") }).parse().ok()
+}
+
+fn seq(s: &str) -> Vec<Step> {
+    let p = keyseq::parse(s);
+    if !p.unknown.is_empty() { eprintln!("teclas simuladas: não entendi {:?} em {s:?}", p.unknown); }
+    p.steps
+}
+
+/// Roda os passos. Esvazia `pending` antes (ordem dos eventos). Tecla ainda apertada no fim é solta: o XMBC exige {RELEASE}, mas tecla presa é pior que desvio.
+fn run_steps(sh: &Shared, pending: &mut Vec<InputEvent>, steps: &[Step]) {
+    let flush = |buf: &mut Vec<InputEvent>| { if !buf.is_empty() { let _ = sh.out.lock().unwrap().emit(buf); buf.clear(); } };
+    let mut buf = std::mem::take(pending);
+    let (mut last_down, mut last_up) = (false, false);
+    let mut held: Vec<KeyCode> = vec![];
+    for s in steps {
+        match s {
+            Step::Down(n) => { let Some(c) = code(n) else { continue }; if last_up { flush(&mut buf); } buf.push(k(c, 1)); if !held.contains(&c) { held.push(c); } (last_down, last_up) = (true, false); }
+            Step::Up(n) => {
+                let Some(c) = code(n) else { continue };
+                if last_down { flush(&mut buf); thread::sleep(Duration::from_millis(TAP_MS)); } // o XMBC segura a tecla ~3 ms (medido)
+                buf.push(k(c, 0)); held.retain(|h| *h != c); (last_down, last_up) = (false, true);
+            }
+            Step::Wait(ms) => { flush(&mut buf); thread::sleep(Duration::from_millis(*ms as u64)); (last_down, last_up) = (false, false); }
+            Step::Wheel(dx, dy) => buf.extend([(RelativeAxisCode::REL_HWHEEL, *dx), (RelativeAxisCode::REL_WHEEL, *dy)].into_iter().filter(|(_, v)| *v != 0).map(|(a, v)| rel(a, v))),
+        }
+    }
+    buf.extend(held.iter().rev().map(|c| k(*c, 0)));
+    flush(&mut buf);
+}
+
+/// Com {WAIT..}/{HOLD..} a sequência dorme: vai para outra thread (o XMBC também manda as teclas em thread própria) para o laço do mouse não parar.
+fn send(sh: &Arc<Shared>, pending: &mut Vec<InputEvent>, steps: Vec<Step>) {
+    if steps.iter().any(|s| matches!(s, Step::Wait(_))) { let sh = sh.clone(); thread::spawn(move || run_steps(&sh, &mut vec![], &steps)); }
+    else { run_steps(sh, pending, &steps); }
 }
 
 fn btn_code(b: Button) -> Option<KeyCode> {
@@ -45,21 +77,7 @@ fn btn_code(b: Button) -> Option<KeyCode> {
 fn from_code(c: KeyCode) -> Option<Button> {
     [Button::Left, Button::Right, Button::Middle, Button::X1, Button::X2].into_iter().find(|b| btn_code(*b) == Some(c))
 }
-fn key_name(t: &str) -> String {
-    let t = t.trim().to_lowercase();
-    match t.as_str() {
-        "ctrl" => "KEY_LEFTCTRL".into(), "shift" => "KEY_LEFTSHIFT".into(), "alt" => "KEY_LEFTALT".into(),
-        "super" | "win" | "meta" => "KEY_LEFTMETA".into(), "enter" => "KEY_ENTER".into(), "esc" => "KEY_ESC".into(),
-        "del" => "KEY_DELETE".into(), "pgup" => "KEY_PAGEUP".into(), "pgdn" => "KEY_PAGEDOWN".into(),
-        _ => format!("KEY_{}", t.to_uppercase()),
-    }
-}
-fn parse_keys(s: &str) -> Vec<KeyCode> {
-    s.split('+').filter_map(|t| { let k = key_name(t).parse::<KeyCode>().ok(); if k.is_none() { eprintln!("tecla desconhecida: {t}"); } k }).collect()
-}
 fn k(c: KeyCode, v: i32) -> InputEvent { InputEvent::new(EventType::KEY.0, c.0, v) }
-fn down(keys: &[KeyCode]) -> Vec<InputEvent> { keys.iter().map(|c| k(*c, 1)).collect() }
-fn up(keys: &[KeyCode]) -> Vec<InputEvent> { keys.iter().rev().map(|c| k(*c, 0)).collect() }
 fn rel(a: RelativeAxisCode, v: i32) -> InputEvent { InputEvent::new(EventType::RELATIVE.0, a.0, v) }
 
 /// Traduz as primitivas do motor em eventos uinput. `orig` é o evento original (para `Out::Pass`).
@@ -69,24 +87,22 @@ fn to_events(sh: &Arc<Shared>, outs: Vec<Out>, orig: Option<InputEvent>) -> Vec<
         match out {
             Out::Pass => o.extend(orig),
             Out::Btn(b, d) => o.extend(btn_code(b).map(|c| k(c, d as i32))),
-            Out::Tap(s) => emit_tap(sh, &mut o, &parse_keys(&s)),
-            Out::KeyDown(s) => o.extend(down(&parse_keys(&s))),
-            Out::KeyUp(s) => o.extend(up(&parse_keys(&s))),
-            Out::Media(m) => emit_tap(sh, &mut o, &[match m { MediaKey::VolUp => KeyCode::KEY_VOLUMEUP, MediaKey::VolDown => KeyCode::KEY_VOLUMEDOWN,
-                MediaKey::Mute => KeyCode::KEY_MUTE, MediaKey::PlayPause => KeyCode::KEY_PLAYPAUSE, MediaKey::Next => KeyCode::KEY_NEXTSONG,
-                MediaKey::Prev => KeyCode::KEY_PREVIOUSSONG }]),
+            Out::Tap(s) => send(sh, &mut o, seq(&s)),
+            Out::KeyDown(s) => o.extend(keyseq::held_keys(&seq(&s)).iter().filter_map(|n| code(n)).map(|c| k(c, 1))),
+            Out::KeyUp(s) => o.extend(keyseq::held_keys(&seq(&s)).iter().rev().filter_map(|n| code(n)).map(|c| k(c, 0))),
+            Out::Media(m) => { let n = match m { MediaKey::VolUp => "volumeup", MediaKey::VolDown => "volumedown", MediaKey::Mute => "mute", MediaKey::PlayPause => "playpause", MediaKey::Next => "nextsong", MediaKey::Prev => "previoussong" };
+                send(sh, &mut o, vec![Step::Down(n.into()), Step::Up(n.into())]); }
             // shortcut: atalhos padrão GNOME/KDE; trocar por IPC do compositor se o seu usar outros.
-            Out::Window(w) => emit_tap(sh, &mut o, &parse_keys(match w { WindowOp::Close => "alt+f4", WindowOp::Maximize => "super+up",
-                WindowOp::Minimize => "super+h", WindowOp::AlwaysOnTop => "alt+space" })),
+            Out::Window(w) => send(sh, &mut o, seq(match w { WindowOp::Close => "alt+f4", WindowOp::Maximize => "super+up", WindowOp::Minimize => "super+h", WindowOp::AlwaysOnTop => "alt+space" })),
             Out::Scroll(dx, dy) => o.extend([(RelativeAxisCode::REL_HWHEEL, dx), (RelativeAxisCode::REL_WHEEL, dy)].into_iter()
                 .filter(|(_, v)| *v != 0).map(|(a, v)| rel(a, v))),
             Out::Run(cmd) => { let _ = std::process::Command::new("sh").arg("-c").arg(cmd).spawn(); }
             Out::RepeatStart(s) => {
                 let stop = Arc::new(AtomicBool::new(false));
                 if let Some(old) = sh.repeat.lock().unwrap().replace(stop.clone()) { old.store(true, Ordering::Relaxed); }
-                let (sh, keys) = (sh.clone(), parse_keys(&s));
+                let (sh, steps) = (sh.clone(), seq(&s));
                 thread::spawn(move || while !stop.load(Ordering::Relaxed) {
-                    emit_tap(&sh, &mut vec![], &keys);
+                    run_steps(&sh, &mut vec![], &steps);
                     thread::sleep(Duration::from_millis(REPEAT_MS));
                 });
             }
@@ -272,5 +288,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             thread::spawn(move || { handle_device(d, s); l.lock().unwrap().remove(&p); });
         }
         thread::sleep(Duration::from_secs(2));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Todo nome que o parser de teclas pode produzir tem de existir no evdev: senão a tecla some em silêncio.
+    #[test]
+    fn every_keyseq_name_is_a_real_evdev_key() {
+        for n in keyseq::all_names() { assert!(code(&n).is_some(), "{n} não é tecla do evdev"); }
+        assert_eq!(code("btn_left"), Some(KeyCode::BTN_LEFT));
+        assert_eq!(code("leftctrl"), Some(KeyCode::KEY_LEFTCTRL));
     }
 }

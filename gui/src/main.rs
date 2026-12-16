@@ -6,6 +6,7 @@ use std::mem::discriminant as disc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use xmbc_core::edit::{self, MatcherField, BTNS, MEDIA, TIMINGS, WINOPS};
+use xmbc_core::keyseq;
 use xmbc_core::live::{Client, Live, Pulses};
 use xmbc_core::look::{self, Appearance};
 use xmbc_core::theme::{parse_hex, Lang, Roles, ThemeKind, UiConfig};
@@ -159,7 +160,15 @@ fn pick<T: PartialEq + Copy + Debug>(ui: &mut egui::Ui, id: impl std::hash::Hash
 fn params(ui: &mut egui::Ui, id: usize, mut a: Action, l: Lang) -> Action {
     use Action::*;
     match &mut a {
-        Keys { keys, timing } => { ui.text_edit_singleline(keys); pick(ui, (id, "t"), timing, &TIMINGS); }
+        Keys { keys, timing } => {
+            // formato do XMBC ({CTRL}A, {ALT}{F4}, {HOLDMS:50}r) ou ctrl+c; o que não for entendido fica vermelho (o daemon também o registra no log)
+            let bad = keyseq::parse(keys).unknown;
+            let mut te = egui::TextEdit::singleline(keys).hint_text("{CTRL}A   ctrl+c").desired_width(170.0);
+            if !bad.is_empty() { te = te.text_color(ui.visuals().error_fg_color); }
+            let r = ui.add(te);
+            if !bad.is_empty() { r.on_hover_text(format!("{}: {}", l.t("não entendi", "not understood"), bad.join("  "))); }
+            pick(ui, (id, "t"), timing, &TIMINGS);
+        }
         Click(b) | DoubleClick(b) | DoubleClickDrag(b) | StickyHold(b) => pick(ui, (id, "b"), b, &BTNS),
         Scroll { dx, dy } => { ui.label("dx"); ui.add(egui::DragValue::new(dx)); ui.label("dy"); ui.add(egui::DragValue::new(dy)); }
         Slow { factor, sticky } => { ui.add(egui::DragValue::new(factor).range(0.05..=1.0).speed(0.01)); ui.checkbox(sticky, "sticky"); }

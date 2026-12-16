@@ -193,3 +193,19 @@ Legenda: `[x]` testado de verdade; `[~]` escrito e compilado, mas **não visto/t
 - [x] **TUI subtheme toggle**: `tui_theme` in `ui.toml` (default on). GUI Settings -> *TUI subtheme* switch; TUI Settings key `u`. Off = the TUI uses the terminal's own colors. Checked in a pty: on = theme background `1d1c22`, off = terminal default, `u` persists
 - [x] Fixed my own slip while testing: opening the GUI with an empty `XMBC_SOCK` showed the daemon as off (an empty value is not "unset"; `sock_path` now ignores an empty `XMBC_SOCK`)
 - [!] Running e2e tests inside the live KDE session sends real clicks and keys to the desktop (a KRunner popup opened earlier). `e2e_live` thresholds were loosened for that reason (90% of events; the check that matters is that the daemon never blocks)
+
+## Simulated-key syntax (found by reading XMBC's published docs: user guide, change log, help text shown in its own UI)
+- [x] **Real cause #2 of "simulated keys do not work"**: the daemon only understood `ctrl+c`. XMBC's syntax (`{CTRL}A`, `{ALT}{F4}`, plain text like `hello`) produced "unknown key" and nothing was sent. New `core/src/keyseq.rs` parses XMBC's tag syntax (modifiers apply to the next key only, `{PRESS}`/`{RELEASE}`, `{HOLDMS:n}`, `{WAITMS:n}` / `{WAITMS100}` / `{WAITMS:x-y}`, `{WAIT:n}`, `{LMB}`..`{MB5}` and `{LMBD}`/`{LMBU}`, `{MWUP}`/`{MWDN}`/`{TILTL}`/`{TILTR}`, F1-F24, numpad, arrows, media/browser keys) and the old `ctrl+c` form. 6 unit tests; the daemon has a test that every produced name is a real evdev key
+- [x] Daemon runs the steps; sequences with waits run in their own thread (XMBC does the same since 2.10), so the mouse never stalls. `e2e_keys.py` 9/9 x3: exact key order, `{WAITMS100}` measured at 100 ms, `{HOLDMS:50}` at 51 ms, left click passes in time during `{WAITMS500}`
+- [x] **Checked in real KDE Wayland (Konsole, raw tty) through a virtual tablet**: `c` -> `c`, `ab` -> `a b`, `{CTRL}a` -> byte 001, `{HOLDMS:20}h{WAITMS50}ello{CTRL}a` -> `h e l l o 001`, `{PRESS}xy{WAITMS80}{RELEASE}yx` -> `x y`
+- [x] GUI: the keys field turns red and lists what was not understood; hint text shows both formats
+- [x] **KDE VM auto-locked its screen after idle**: later clicks and keys went into the lock screen's password box (my test showed `●●`). Disabled auto-lock on the test VM (`kscreenlockerrc`: Autolock=false, LockOnResume=false). If "nothing responds" in the VM, check the lock screen first
+- [x] TUI test no longer connects to a running daemon's socket (it failed whenever the service was up)
+- [~] Not measured on the real XMBC (the user's copy is still open): uppercase letters (I send no Shift), what happens to a plain key after `{PRESS}` mode, `{HOLD}` with a modifier. Marked `shortcut` in `keyseq.rs`
+- [ ] Not implemented tags (reported as "not understood", not silently dropped): `{LAYER:..}`, `{RUN..}`, `{MSET/MADD/..}`, `{LOCK..}`/`{INVERT..}`, `{SC:n}`/`{VKC:n}`, `{CB:..}`, `{OD}/{OU}/{OR}`, `{ACTIVATE..}`, `{KILL:..}`
+
+## Gaps the XMBC manual shows (not built yet)
+- Layers: XMBC has up to **10** (we have 5), per-layer disable, layer names in menus, hold-a-button-for-a-layer, layer modifier keys, auto-revert timer, persist across restarts
+- Mouse speed: XMBC uses Windows' pointer-speed curve (1-20, not linear); our `mouse_speed` is linear and probably wrong. Needs a measurement
+- Profile matching: several processes with `a||b`, regex, window regions, "no parent class", window/parent/ancestor match methods
+- Global hotkeys, modifier keys, axis lock/invert, cursor-speed presets, per-profile cursor, per-layer tray icon, button-bounce filter

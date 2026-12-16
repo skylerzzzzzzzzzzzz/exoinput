@@ -10,7 +10,7 @@ On **Wayland the window icon comes from the `.desktop` file**, not from the prog
 
 Three ways. With all of them the daemon needs access to `/dev/input` and `/dev/uinput`: `sudo usermod -aG input $USER`, log out and in, then `systemctl --user enable --now exoinput`. The service and the udev rule are installed by the Arch package only; for the others see `packaging/`.
 
-**1. AppImage** (any x86_64 distro with a recent glibc; libGL, Wayland and xkbcommon come from the system): download `exoinput-x86_64.AppImage` from the [latest release](https://github.com/skylerzzzzzzzzzzzz/exoinput/releases) (`v0.2.0` is the latest).
+**1. AppImage** (any x86_64 distro with a recent glibc; libGL, Wayland and xkbcommon come from the system): download `exoinput-x86_64.AppImage` from the [latest release](https://github.com/skylerzzzzzzzzzzzz/exoinput/releases) (`v0.2.1` is the latest).
 ```sh
 chmod +x exoinput-x86_64.AppImage
 ./exoinput-x86_64.AppImage              # opens the GUI

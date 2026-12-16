@@ -1129,7 +1129,7 @@ dependencies = [
 
 [[package]]
 name = "exoinput-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1138,7 +1138,7 @@ dependencies = [
 
 [[package]]
 name = "exoinput-gui"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "eframe",
  "exoinput-core",
@@ -1147,7 +1147,7 @@ dependencies = [
 
 [[package]]
 name = "exoinput-linux"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "evdev",
  "exoinput-core",
@@ -1156,7 +1156,7 @@ dependencies = [
 
 [[package]]
 name = "exoinput-tui"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "crossterm",
  "exoinput-core",

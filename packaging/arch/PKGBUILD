@@ -1,6 +1,6 @@
 # Maintainer: local build. Uso: cd packaging/arch && makepkg -si
 pkgname=exoinput
-pkgver=0.2.0
+pkgver=0.2.1
 pkgrel=1
 pkgdesc='X-Mouse Button Control clone: per-app mouse button remapping (X11 and Wayland)'
 arch=(x86_64 aarch64)

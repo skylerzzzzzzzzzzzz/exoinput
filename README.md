@@ -50,7 +50,7 @@ cargo build --release -p exoinput-linux -p exoinput-gui -p exoinput-tui
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE).
+Apache License 2.0 — see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE). Redistributions and derivative works must keep the copyright and NOTICE and credit the project as "based on ExoInput".
 
 ## Status
 

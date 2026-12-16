@@ -4,7 +4,7 @@ pkgver=0.1.0
 pkgrel=1
 pkgdesc='X-Mouse Button Control clone: per-app mouse button remapping (X11 and Wayland)'
 arch=(x86_64 aarch64)
-license=(MIT)
+license=(Apache-2.0)
 depends=(gcc-libs xdotool libxkbcommon wayland libglvnd fontconfig)
 makedepends=(cargo)
 optdepends=('kdotool: per-app profiles on KDE Wayland (AUR)'
@@ -29,6 +29,8 @@ package() {
   install -Dm644 packaging/99-exoinput-uinput.rules "$pkgdir/usr/lib/udev/rules.d/99-exoinput-uinput.rules"
   install -Dm644 packaging/exoinput-modules.conf "$pkgdir/usr/lib/modules-load.d/exoinput.conf"
   install -Dm644 packaging/exoinput.service "$pkgdir/usr/lib/systemd/user/exoinput.service"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 NOTICE "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
   install -d "$pkgdir/usr/share/gnome-shell/extensions"
   cp -r gnome-extension/exoinput-focus@local "$pkgdir/usr/share/gnome-shell/extensions/"
 }
